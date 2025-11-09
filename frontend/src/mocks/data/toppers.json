@@ -1,0 +1,38 @@
+[
+  {
+    "id": 1,
+    "studentId": 1,
+    "studentName": "John Doe",
+    "subject": "Mathematics",
+    "marksObtained": 95,
+    "totalMarks": 100,
+    "percentage": 95,
+    "examType": "Mid-term",
+    "class": "10A",
+    "rank": 1
+  },
+  {
+    "id": 2,
+    "studentId": 2,
+    "studentName": "Alice Smith",
+    "subject": "Physics",
+    "marksObtained": 94,
+    "totalMarks": 100,
+    "percentage": 94,
+    "examType": "Mid-term",
+    "class": "10A",
+    "rank": 1
+  },
+  {
+    "id": 3,
+    "studentId": 3,
+    "studentName": "Mike Johnson",
+    "subject": "English",
+    "marksObtained": 96,
+    "totalMarks": 100,
+    "percentage": 96,
+    "examType": "Mid-term",
+    "class": "10B",
+    "rank": 1
+  }
+]

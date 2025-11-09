@@ -1,0 +1,57 @@
+[
+  {
+    "id": 1,
+    "studentId": 1,
+    "subject": "Mathematics",
+    "examType": "Unit Test 1",
+    "marksObtained": 85,
+    "totalMarks": 100,
+    "date": "2024-02-15",
+    "teacherId": 1,
+    "class": "10A"
+  },
+  {
+    "id": 2,
+    "studentId": 1,
+    "subject": "Physics",
+    "examType": "Unit Test 1",
+    "marksObtained": 78,
+    "totalMarks": 100,
+    "date": "2024-02-16",
+    "teacherId": 2,
+    "class": "10A"
+  },
+  {
+    "id": 3,
+    "studentId": 1,
+    "subject": "English",
+    "examType": "Unit Test 1",
+    "marksObtained": 92,
+    "totalMarks": 100,
+    "date": "2024-02-17",
+    "teacherId": 3,
+    "class": "10A"
+  },
+  {
+    "id": 4,
+    "studentId": 2,
+    "subject": "Mathematics",
+    "examType": "Unit Test 1",
+    "marksObtained": 72,
+    "totalMarks": 100,
+    "date": "2024-02-15",
+    "teacherId": 1,
+    "class": "10A"
+  },
+  {
+    "id": 5,
+    "studentId": 2,
+    "subject": "Physics",
+    "examType": "Unit Test 1",
+    "marksObtained": 88,
+    "totalMarks": 100,
+    "date": "2024-02-16",
+    "teacherId": 2,
+    "class": "10A"
+  }
+]

@@ -1,0 +1,68 @@
+[
+  {
+    "id": 1,
+    "name": "Unit Test 1 - Mathematics",
+    "subject": "Mathematics",
+    "class": "10A",
+    "date": "2024-02-15",
+    "duration": 90,
+    "totalMarks": 100,
+    "teacherId": 1,
+    "status": "published"
+  },
+  {
+    "id": 2,
+    "name": "Unit Test 1 - Physics",
+    "subject": "Physics",
+    "class": "10A",
+    "date": "2024-02-16",
+    "duration": 90,
+    "totalMarks": 100,
+    "teacherId": 2,
+    "status": "published"
+  },
+  {
+    "id": 3,
+    "name": "Mid-term - Mathematics",
+    "subject": "Mathematics",
+    "class": "10A",
+    "date": "2025-03-15",
+    "duration": 120,
+    "totalMarks": 100,
+    "teacherId": 1,
+    "status": "published"
+  },
+  {
+    "id": 4,
+    "name": "Final Exam - Physics",
+    "subject": "Physics",
+    "class": "10A",
+    "date": "2025-04-20",
+    "duration": 180,
+    "totalMarks": 100,
+    "teacherId": 2,
+    "status": "draft"
+  },
+  {
+    "id": 5,
+    "name": "Weekly Test - Chemistry",
+    "subject": "Chemistry",
+    "class": "10A",
+    "date": "2025-01-30",
+    "duration": 60,
+    "totalMarks": 50,
+    "teacherId": 1,
+    "status": "published"
+  },
+  {
+    "id": 6,
+    "name": "Unit Test 2 - Mathematics",
+    "subject": "Mathematics",
+    "class": "10A",
+    "date": "2025-02-10",
+    "duration": 90,
+    "totalMarks": 100,
+    "teacherId": 1,
+    "status": "draft"
+  }
+]

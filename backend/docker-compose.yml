@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "root@123"
+      POSTGRES_DB: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    command: ["node", "dist/server.js"]
+    environment:
+      DATABASE_URL: "postgresql://postgres:root%40123@db:5432/postgres?schema=public"
+      JWT_ACCESS_SECRET: "dev_access"
+      JWT_REFRESH_SECRET: "dev_refresh"
+      CORS_ORIGIN: "http://localhost:3000"
+      NODE_ENV: production
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "4000:4000"
+    # NOTE: intentionally no volumes here — use the files baked into the image
+
+volumes:
+  db-data:
+    name: backend_db-data

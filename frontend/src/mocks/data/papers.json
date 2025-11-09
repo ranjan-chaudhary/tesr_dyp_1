@@ -1,0 +1,32 @@
+[
+  {
+    "id": 1,
+    "title": "Mathematics Unit Test 1 Question Paper",
+    "subject": "Mathematics",
+    "class": "10A",
+    "examId": 1,
+    "downloadUrl": "/papers/math-unit-test-1.pdf",
+    "uploadDate": "2024-02-10",
+    "teacherId": 1
+  },
+  {
+    "id": 2,
+    "title": "Physics Unit Test 1 Question Paper",
+    "subject": "Physics",
+    "class": "10A",
+    "examId": 2,
+    "downloadUrl": "/papers/physics-unit-test-1.pdf",
+    "uploadDate": "2024-02-11",
+    "teacherId": 2
+  },
+  {
+    "id": 3,
+    "title": "Mathematics Previous Year Paper",
+    "subject": "Mathematics",
+    "class": "10A",
+    "examId": null,
+    "downloadUrl": "/papers/math-previous-year.pdf",
+    "uploadDate": "2024-01-20",
+    "teacherId": 1
+  }
+]

@@ -1,0 +1,31 @@
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+// backend/src/routes/index.ts
+const express_1 = require("express");
+const auth_routes_1 = __importDefault(require("./auth.routes"));
+const students_routes_1 = __importDefault(require("./students.routes"));
+const teachers_routes_1 = __importDefault(require("./teachers.routes"));
+const exams_routes_1 = __importDefault(require("./exams.routes"));
+const questions_routes_1 = __importDefault(require("./questions.routes"));
+const marks_routes_1 = __importDefault(require("./marks.routes"));
+const attendance_routes_1 = __importDefault(require("./attendance.routes"));
+const notes_routes_1 = __importDefault(require("./notes.routes"));
+const quiz_routes_1 = __importDefault(require("./quiz.routes"));
+const activity_routes_1 = __importDefault(require("./activity.routes"));
+const fees_routes_1 = __importDefault(require("./fees.routes"));
+const router = (0, express_1.Router)();
+router.use("/auth", auth_routes_1.default);
+router.use("/students", students_routes_1.default);
+router.use("/teachers", teachers_routes_1.default);
+router.use("/exams", exams_routes_1.default);
+router.use("/exam-questions", questions_routes_1.default);
+router.use("/marks", marks_routes_1.default);
+router.use("/attendance", attendance_routes_1.default);
+router.use("/notes", notes_routes_1.default);
+router.use("/quizzes", quiz_routes_1.default);
+router.use("/activities", activity_routes_1.default);
+router.use("/fees", fees_routes_1.default);
+exports.default = router;

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Frontend API Test</title>
+</head>
+<body>
+    <h1>Frontend API Test</h1>
+    <button onclick="testAPI()">Test API Connection</button>
+    <div id="result"></div>
+
+    <script>
+        async function testAPI() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = 'Testing...';
+            
+            try {
+                // Test 1: Check if backend is running
+                console.log('Testing backend connection...');
+                const response = await fetch('/api/attendance', {
+                    method: 'GET',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    }
+                });
+                
+                if (response.status === 401) {
+                    resultDiv.innerHTML = '✅ Backend is running but requires authentication (401 Unauthorized)';
+                } else if (response.ok) {
+                    const data = await response.json();
+                    resultDiv.innerHTML = `✅ Backend is running! Found ${data.data?.length || 0} attendance records`;
+                } else {
+                    resultDiv.innerHTML = `❌ Backend error: ${response.status} ${response.statusText}`;
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                resultDiv.innerHTML = `❌ Connection failed: ${error.message}`;
+            }
+        }
+    </script>
+</body>
+</html>
+
+
+
+
+

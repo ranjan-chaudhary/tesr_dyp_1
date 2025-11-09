@@ -1,0 +1,47 @@
+[
+  {
+    "id": 1,
+    "studentId": 1,
+    "date": "2024-01-15",
+    "status": "present",
+    "subject": "Mathematics",
+    "teacherId": 1,
+    "class": "10A"
+  },
+  {
+    "id": 2,
+    "studentId": 1,
+    "date": "2024-01-16",
+    "status": "present",
+    "subject": "Physics",
+    "teacherId": 2,
+    "class": "10A"
+  },
+  {
+    "id": 3,
+    "studentId": 2,
+    "date": "2024-01-15",
+    "status": "absent",
+    "subject": "Mathematics",
+    "teacherId": 1,
+    "class": "10A"
+  },
+  {
+    "id": 4,
+    "studentId": 2,
+    "date": "2024-01-16",
+    "status": "present",
+    "subject": "Physics",
+    "teacherId": 2,
+    "class": "10A"
+  },
+  {
+    "id": 5,
+    "studentId": 3,
+    "date": "2024-01-15",
+    "status": "present",
+    "subject": "Mathematics",
+    "teacherId": 1,
+    "class": "10B"
+  }
+]

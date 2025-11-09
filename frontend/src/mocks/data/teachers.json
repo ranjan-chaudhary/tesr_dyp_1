@@ -1,0 +1,35 @@
+[
+  {
+    "id": 1,
+    "name": "Dr. Sarah Wilson",
+    "email": "sarah.teacher@example.com",
+    "subject": "Mathematics",
+    "phone": "+1234567896",
+    "address": "321 Elm St, City",
+    "qualification": "M.Sc Mathematics, B.Ed",
+    "experience": 8,
+    "joiningDate": "2020-06-01"
+  },
+  {
+    "id": 2,
+    "name": "Prof. David Brown",
+    "email": "david.teacher@example.com",
+    "subject": "Physics",
+    "phone": "+1234567897",
+    "address": "654 Maple Ave, City",
+    "qualification": "M.Sc Physics, B.Ed",
+    "experience": 12,
+    "joiningDate": "2018-08-15"
+  },
+  {
+    "id": 3,
+    "name": "Ms. Emily Davis",
+    "email": "emily.teacher@example.com",
+    "subject": "English",
+    "phone": "+1234567898",
+    "address": "987 Cedar Rd, City",
+    "qualification": "M.A English Literature, B.Ed",
+    "experience": 6,
+    "joiningDate": "2021-04-10"
+  }
+]

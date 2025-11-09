@@ -1,0 +1,41 @@
+[
+  {
+    "id": 1,
+    "name": "John Doe",
+    "email": "john.student@example.com",
+    "class": "10A",
+    "rollNumber": "2024001",
+    "phone": "+1234567890",
+    "address": "123 Main St, City",
+    "parentName": "Jane Doe",
+    "parentPhone": "+1234567891",
+    "dateOfBirth": "2008-05-15",
+    "admissionDate": "2024-01-15"
+  },
+  {
+    "id": 2,
+    "name": "Alice Smith",
+    "email": "alice.student@example.com",
+    "class": "10A",
+    "rollNumber": "2024002",
+    "phone": "+1234567892",
+    "address": "456 Oak Ave, City",
+    "parentName": "Bob Smith",
+    "parentPhone": "+1234567893",
+    "dateOfBirth": "2008-08-22",
+    "admissionDate": "2024-01-15"
+  },
+  {
+    "id": 3,
+    "name": "Mike Johnson",
+    "email": "mike.student@example.com",
+    "class": "10B",
+    "rollNumber": "2024003",
+    "phone": "+1234567894",
+    "address": "789 Pine St, City",
+    "parentName": "Sarah Johnson",
+    "parentPhone": "+1234567895",
+    "dateOfBirth": "2008-03-10",
+    "admissionDate": "2024-01-15"
+  }
+]
