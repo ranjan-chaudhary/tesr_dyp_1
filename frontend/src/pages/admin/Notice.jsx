@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Bell, Calendar, User, Plus, Edit, Trash2, Send, Save, X } from 'lucide-react'
+import { noticesAPI, classesAPI } from '@/services/api'
 
 const AdminNotice = () => {
   const [notices, setNotices] = useState([])
@@ -17,66 +18,38 @@ const AdminNotice = () => {
     content: '',
     priority: 'medium',
     targetAudience: 'all',
-    status: 'draft'
+    status: 'draft',
+    audience: 'ALL',    // ALL | CLASS
+    classId: ''         // required when CLASS
   })
+  const [classes, setClasses] = useState([])
 
   useEffect(() => {
-    // Simulate API call
-    setTimeout(() => {
-      setNotices([
-        {
-          id: 1,
-          title: 'School Holiday Notice',
-          content: 'The school will remain closed on March 8, 2024, in observance of International Women\'s Day. Regular classes will resume on March 9, 2024.',
-          date: '2024-03-01',
-          author: 'Principal Office',
-          priority: 'high',
-          targetAudience: 'all',
-          status: 'published'
-        },
-        {
-          id: 2,
-          title: 'Parent-Teacher Meeting Schedule',
-          content: 'Parent-Teacher meetings are scheduled for March 15-20, 2024. Please contact the respective class teachers to book your appointment slots.',
-          date: '2024-02-28',
-          author: 'Academic Office',
+    const load = async () => {
+      try {
+        const res = await noticesAPI.getAll()
+        const raw = Array.isArray(res?.data?.data) ? res.data.data : (Array.isArray(res?.data) ? res.data : [])
+        const mapped = (raw || []).map(n => ({
+          id: n.id,
+          title: n.title,
+          content: n.content,
+          date: n.date || n.createdAt,
+          author: 'Admin',
           priority: 'medium',
-          targetAudience: 'parents',
+          targetAudience: n.audience?.toLowerCase() === 'all' ? 'all' : 'class',
           status: 'published'
-        },
-        {
-          id: 3,
-          title: 'Library Renovation Update',
-          content: 'The library renovation work has been completed. The new library will be open for students from March 10, 2024, with extended hours.',
-          date: '2024-02-25',
-          author: 'Infrastructure Department',
-          priority: 'low',
-          targetAudience: 'students',
-          status: 'published'
-        },
-        {
-          id: 4,
-          title: 'Staff Training Program',
-          content: 'All teaching staff are required to attend the professional development training on March 25, 2024. Attendance is mandatory.',
-          date: '2024-02-20',
-          author: 'HR Department',
-          priority: 'high',
-          targetAudience: 'teachers',
-          status: 'draft'
-        },
-        {
-          id: 5,
-          title: 'Annual Sports Day Announcement',
-          content: 'The annual sports day will be held on March 30, 2024. Students are encouraged to participate in various sports events.',
-          date: '2024-02-15',
-          author: 'Sports Committee',
-          priority: 'medium',
-          targetAudience: 'students',
-          status: 'published'
-        }
-      ])
-      setLoading(false)
-    }, 1000)
+        }))
+        setNotices(mapped)
+        const classRes = await classesAPI.getAll()
+        const classRaw = Array.isArray(classRes?.data?.data) ? classRes.data.data : (Array.isArray(classRes?.data) ? classRes.data : [])
+        setClasses(classRaw || [])
+      } catch {
+        setNotices([])
+      } finally {
+        setLoading(false)
+      }
+    }
+    load()
   }, [])
 
   const getPriorityColor = (priority) => {
@@ -133,28 +106,52 @@ const AdminNotice = () => {
     }
   }
 
-  const handleCreateNotice = () => {
+  const handleCreateNotice = async () => {
     if (!noticeForm.title.trim() || !noticeForm.content.trim()) {
       alert('Please fill in all required fields')
       return
     }
-
-    const newNotice = {
-      id: Date.now(),
-      ...noticeForm,
-      date: new Date().toISOString().split('T')[0],
-      author: 'Admin'
+    if (noticeForm.audience === 'CLASS' && !noticeForm.classId) {
+      alert('Please select a class for CLASS audience')
+      return
     }
 
-    setNotices([newNotice, ...notices])
-    setShowCreateModal(false)
-    setNoticeForm({
-      title: '',
-      content: '',
-      priority: 'medium',
-      targetAudience: 'all',
-      status: 'draft'
-    })
+    try {
+      const payload = {
+        title: noticeForm.title.trim(),
+        content: noticeForm.content.trim(),
+        date: new Date().toISOString().slice(0,10),
+        audience: noticeForm.audience || 'ALL',
+        classId: noticeForm.audience === 'CLASS' ? (noticeForm.classId || null) : null,
+      }
+      const res = await noticesAPI.create(payload)
+      const created = res?.data?.data || res?.data
+      setNotices(prev => [
+        {
+          id: created?.id || Date.now(),
+          title: payload.title,
+          content: payload.content,
+          date: payload.date,
+          author: 'Admin',
+          priority: 'medium',
+          targetAudience: (payload.audience === 'ALL') ? 'all' : 'class',
+          status: 'published'
+        },
+        ...prev
+      ])
+      setShowCreateModal(false)
+      setNoticeForm({
+        title: '',
+        content: '',
+        priority: 'medium',
+        targetAudience: 'all',
+        status: 'draft',
+        audience: 'ALL',
+        classId: ''
+      })
+    } catch {
+      alert('Failed to create notice')
+    }
   }
 
   const handleEditNotice = (notice) => {
@@ -442,6 +439,39 @@ const AdminNotice = () => {
                       <option value="published">Published</option>
                     </select>
                   </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                  <div>
+                    <Label htmlFor="audience">Audience</Label>
+                    <select
+                      id="audience"
+                      value={noticeForm.audience}
+                      onChange={(e) => setNoticeForm({ ...noticeForm, audience: e.target.value })}
+                      className="w-full p-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary"
+                    >
+                      <option value="ALL">All Students & Teachers</option>
+                      <option value="CLASS">Specific Class</option>
+                    </select>
+                  </div>
+                  {noticeForm.audience === 'CLASS' && (
+                    <div>
+                      <Label htmlFor="classId">Class</Label>
+                      <select
+                        id="classId"
+                        value={noticeForm.classId}
+                        onChange={(e) => setNoticeForm({ ...noticeForm, classId: e.target.value })}
+                        className="w-full p-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary"
+                      >
+                        <option value="">Select class</option>
+                        {classes.map(cls => (
+                          <option key={cls.id} value={cls.id}>
+                            {cls.name || `${cls.grade || ''}${cls.section || ''}`.trim()}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
               </div>
               

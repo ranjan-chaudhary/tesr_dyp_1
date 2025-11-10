@@ -1,42 +1,34 @@
 import { useState, useEffect } from 'react'
 import { Card } from '@/components/ui/card'
 import { Bell, Calendar, User } from 'lucide-react'
+import { noticesAPI } from '@/services/api'
 
 const Notice = () => {
   const [notices, setNotices] = useState([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    // Simulate API call
-    setTimeout(() => {
-      setNotices([
-        {
-          id: 1,
-          title: 'Mid-term Examination Schedule',
-          content: 'The mid-term examinations will be conducted from March 15-25, 2024. Please check your individual schedules.',
-          date: '2024-03-01',
-          author: 'Academic Office',
-          priority: 'high'
-        },
-        {
-          id: 2,
-          title: 'Library Hours Update',
-          content: 'The library will now be open from 8:00 AM to 10:00 PM on weekdays and 9:00 AM to 6:00 PM on weekends.',
-          date: '2024-02-28',
-          author: 'Library Department',
+    const load = async () => {
+      try {
+        const todayIso = new Date().toISOString().slice(0,10)
+        const res = await noticesAPI.getAll({ after: todayIso })
+        const raw = Array.isArray(res?.data?.data) ? res.data.data : (Array.isArray(res?.data) ? res.data : [])
+        const mapped = (raw || []).map(n => ({
+          id: n.id,
+          title: n.title,
+          content: n.content,
+          date: n.date || n.createdAt,
+          author: 'Admin',
           priority: 'medium'
-        },
-        {
-          id: 3,
-          title: 'Sports Day Registration',
-          content: 'Registration for the annual sports day is now open. Please register by March 10, 2024.',
-          date: '2024-02-25',
-          author: 'Sports Committee',
-          priority: 'low'
-        }
-      ])
-      setLoading(false)
-    }, 1000)
+        }))
+        setNotices(mapped)
+      } catch {
+        setNotices([])
+      } finally {
+        setLoading(false)
+      }
+    }
+    load()
   }, [])
 
   const getPriorityColor = (priority) => {

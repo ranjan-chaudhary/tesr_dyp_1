@@ -12,6 +12,9 @@ import notesRoutes from "./notes.routes";
 import quizRoutes from "./quiz.routes";
 import activityRoutes from "./activity.routes";
 import feesRoutes from "./fees.routes";
+import classesRoutes from "./classes.routes";
+import eventsRoutes from "./events.routes";
+import noticesRoutes from "./notices.routes";
 
 const router = Router();
 
@@ -26,5 +29,8 @@ router.use("/notes", notesRoutes);
 router.use("/quizzes", quizRoutes);
 router.use("/activities", activityRoutes);
 router.use("/fees", feesRoutes);
+router.use("/classes", classesRoutes);
+router.use("/events", eventsRoutes);
+router.use("/notices", noticesRoutes);
 
 export default router;

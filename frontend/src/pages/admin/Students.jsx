@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useForm } from 'react-hook-form'
 import { yupResolver } from '@hookform/resolvers/yup'
 import * as yup from 'yup'
@@ -8,7 +8,7 @@ import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
 import { studentsAPI } from '../../services/api'
 import { formatDate, formatPhone } from '../../utils/formatters'
-import { Users, Plus, Edit, Trash2, Search, UserPlus } from 'lucide-react'
+import { Users, Plus, Edit, Trash2, Search, UserPlus, X } from 'lucide-react'
 
 const schema = yup.object({
   name: yup.string().required('Name is required'),
@@ -16,12 +16,13 @@ const schema = yup.object({
   password: yup.string().min(6, 'Password must be at least 6 characters').required('Password is required'),
   class: yup.string().required('Class is required'),
   rollNumber: yup.string().required('Roll number is required'),
-  subjects: yup.array().min(1, 'At least one subject is required').required('Subjects are required'),
-  phone: yup.string().required('Phone is required'),
-  address: yup.string().required('Address is required'),
-  parentName: yup.string().required('Parent name is required'),
-  parentPhone: yup.string().required('Parent phone is required'),
-  dateOfBirth: yup.string().required('Date of birth is required')
+  subjects: yup.array().optional(),
+  gender: yup.string().optional(),
+  phone: yup.string().optional(),
+  address: yup.string().optional(),
+  parentName: yup.string().optional(),
+  parentPhone: yup.string().optional(),
+  dateOfBirth: yup.string().optional()
 })
 
 const AdminStudents = () => {
@@ -44,33 +45,20 @@ const AdminStudents = () => {
   } = useForm({
     resolver: yupResolver(schema),
     defaultValues: {
-      subjects: []
+      name: '',
+      email: '',
+      password: '',
+      class: '',
+      rollNumber: '',
+      subjects: [],
+      gender: '',
+      phone: '',
+      address: '',
+      parentName: '',
+      parentPhone: '',
+      dateOfBirth: ''
     }
   })
-
-  useEffect(() => {
-    fetchStudents()
-  }, [])
-
-  useEffect(() => {
-    let filtered = Array.isArray(students) ? [...students] : []
-
-    // Filter by search term
-    if (searchTerm) {
-      filtered = filtered.filter(student =>
-        student.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        student.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        student.rollNumber.toLowerCase().includes(searchTerm.toLowerCase())
-      )
-    }
-
-    // Filter by class
-    if (selectedClass !== 'all') {
-      filtered = filtered.filter(student => student.class === selectedClass)
-    }
-
-    setFilteredStudents(filtered)
-  }, [students, searchTerm, selectedClass])
 
   const fetchStudents = async () => {
     try {
@@ -87,41 +75,141 @@ const AdminStudents = () => {
 
   const classes = ['10A', '10B', '11A', '11B', '12A', '12B']
 
+  // Helper function to focus form instantly (modal appears instantly)
+  const focusForm = useCallback(() => {
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        const formCard = document.querySelector('[data-student-form]')
+        if (formCard) {
+          // Add a subtle highlight animation to draw attention
+          formCard.style.transition = 'box-shadow 0.2s ease, transform 0.2s ease'
+          formCard.style.boxShadow = '0 0 0 2px rgba(59, 130, 246, 0.2)'
+          formCard.style.transform = 'scale(1.01)'
+          setTimeout(() => {
+            formCard.style.boxShadow = ''
+            formCard.style.transform = ''
+          }, 300)
+
+          // Focus on first input field instantly
+          const firstInput = formCard.querySelector('input[name="name"]')
+          if (firstInput) {
+            firstInput.focus()
+          }
+        }
+      }, 50)
+    })
+  }, [])
+
+  useEffect(() => {
+    fetchStudents()
+  }, [])
+
+  // Focus form when it opens (instant, no scrolling)
+  useEffect(() => {
+    if (isFormOpen) {
+      focusForm()
+    }
+  }, [isFormOpen, focusForm])
+
+  useEffect(() => {
+    let filtered = Array.isArray(students) ? [...students] : []
+
+    // Filter by search term
+    if (searchTerm) {
+      filtered = filtered.filter(student =>
+        student.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        student.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        student.rollNo?.toLowerCase().includes(searchTerm.toLowerCase())
+      )
+    }
+
+    // Filter by class
+    if (selectedClass !== 'all') {
+      filtered = filtered.filter(student => student.grade === selectedClass || student.class === selectedClass)
+    }
+
+    setFilteredStudents(filtered)
+  }, [students, searchTerm, selectedClass])
+
   const onSubmit = async (data) => {
     setSaving(true)
     try {
+      // Prepare student data - Map frontend fields to backend API format
+      // Frontend -> Backend mapping:
+      // - name -> name (User.name and Student.name)
+      // - email -> email (User.email)
+      // - password -> password (hashed and stored as User.passwordHash)
+      // - rollNumber -> rollNumber (stored as Student.rollNo)
+      // - class -> class (stored as Student.grade)
+      // - subjects -> subjects (stored as Student.subjects JSON array)
+      // - gender -> gender (Student.gender)
+      // - phone -> phone (Student.phone)
+      // - address -> address (Student.address)
+      // - parentName -> parentName (Student.parentName)
+      // - parentPhone -> parentPhone (Student.parentPhone)
+      // - dateOfBirth -> dateOfBirth (Student.dateOfBirth)
+      
+      const subjectsArray = Array.isArray(data.subjects) 
+        ? data.subjects 
+        : (data.subjects ? [data.subjects] : [])
+      
       const studentData = {
-        email: data.email,
-        password: data.password || 'password123', // Default password if not provided
-        name: data.name,
-        rollNumber: data.rollNumber,
+        email: data.email.trim(),
+        password: data.password || 'password123',
+        name: data.name.trim(),
+        rollNumber: data.rollNumber.trim(),
         class: data.class,
-        subjects: Array.isArray(data.subjects) ? data.subjects : (data.subjects ? [data.subjects] : []),
-        gender: data.gender,
-        phone: data.phone,
-        address: data.address,
-        parentName: data.parentName,
-        parentPhone: data.parentPhone,
-        dateOfBirth: data.dateOfBirth
+        ...(subjectsArray.length > 0 && { subjects: subjectsArray }),
+        ...(data.gender && { gender: data.gender }),
+        ...(data.phone && { phone: data.phone.trim() }),
+        ...(data.address && { address: data.address.trim() }),
+        ...(data.parentName && { parentName: data.parentName.trim() }),
+        ...(data.parentPhone && { parentPhone: data.parentPhone.trim() }),
+        ...(data.dateOfBirth && { dateOfBirth: data.dateOfBirth })
       }
 
-      console.log('Creating student with data:', studentData)
+      console.log('Submitting student data:', studentData)
+      console.log('Field mapping:', {
+        frontend: {
+          name: data.name,
+          email: data.email,
+          rollNumber: data.rollNumber,
+          class: data.class
+        },
+        backend: {
+          name: studentData.name,
+          email: studentData.email,
+          rollNumber: studentData.rollNumber,
+          class: studentData.class
+        }
+      })
 
       if (editingStudent) {
         const response = await studentsAPI.update(editingStudent.id, studentData)
         console.log('Update response:', response)
+        alert('Student updated successfully!')
       } else {
         const response = await studentsAPI.create(studentData)
         console.log('Create response:', response)
+        alert('Student created successfully!')
       }
 
       await fetchStudents()
       handleCloseForm()
-      alert(editingStudent ? 'Student updated successfully!' : 'Student created successfully!')
     } catch (error) {
       console.error('Error saving student:', error)
-      console.error('Error response:', error.response?.data)
-      alert(`Error: ${error.response?.data?.message || error.message}`)
+      console.error('Error details:', {
+        message: error.message,
+        response: error.response?.data,
+        status: error.response?.status,
+        stack: error.stack
+      })
+      
+      const errorMessage = error.response?.data?.message 
+        || error.response?.data?.error 
+        || error.message 
+        || 'Failed to save student. Please try again.'
+      alert(`Error: ${errorMessage}`)
     } finally {
       setSaving(false)
     }
@@ -203,7 +291,27 @@ const AdminStudents = () => {
           <p className="text-gray-600">Manage student records and information</p>
         </div>
         <Button
-          onClick={() => setIsFormOpen(true)}
+          onClick={() => {
+            console.log('Add Student button clicked')
+            setEditingStudent(null) // Ensure we're in add mode, not edit mode
+            reset({
+              name: '',
+              email: '',
+              password: '',
+              class: '',
+              rollNumber: '',
+              subjects: [],
+              gender: '',
+              phone: '',
+              address: '',
+              parentName: '',
+              parentPhone: '',
+              dateOfBirth: ''
+            }) // Reset form with default values
+            setIsFormOpen(true) // Open form after reset
+            // Form focus will be handled by useEffect when isFormOpen changes
+            console.log('Form opened for adding new student')
+          }}
           className="flex items-center space-x-2"
         >
           <Plus className="w-4 h-4" />
@@ -298,21 +406,60 @@ const AdminStudents = () => {
 
       {/* Student Form Modal */}
       {isFormOpen && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{editingStudent ? 'Edit Student' : 'Add New Student'}</CardTitle>
-            <CardDescription>
-              {editingStudent ? 'Update student information' : 'Enter student details'}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <div 
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black bg-opacity-50 backdrop-blur-sm"
+          onClick={(e) => {
+            // Close modal if clicking on backdrop
+            if (e.target === e.currentTarget) {
+              handleCloseForm()
+            }
+          }}
+        >
+          <Card 
+            data-student-form
+            className="w-full max-w-4xl max-h-[90vh] overflow-y-auto bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <CardHeader className="relative">
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle>{editingStudent ? 'Edit Student' : 'Add New Student'}</CardTitle>
+                  <CardDescription>
+                    {editingStudent ? 'Update student information' : 'Enter student details'}
+                  </CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={handleCloseForm}
+                  className="absolute right-4 top-4"
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent>
+            <form onSubmit={handleSubmit(onSubmit, (errors) => {
+              console.log('Form validation errors:', errors)
+              // Scroll to first error
+              const firstErrorField = Object.keys(errors)[0]
+              if (firstErrorField) {
+                const errorElement = document.querySelector(`[name="${firstErrorField}"]`)
+                if (errorElement) {
+                  errorElement.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                  errorElement.focus()
+                }
+              }
+            })} className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <Label htmlFor="name">Full Name</Label>
+                  <Label htmlFor="name">Full Name *</Label>
                   <Input
                     id="name"
+                    name="name"
                     {...register('name')}
+                    placeholder="Enter student's full name"
                     className={errors.name ? 'border-red-500' : ''}
                   />
                   {errors.name && (
@@ -321,11 +468,13 @@ const AdminStudents = () => {
                 </div>
 
                 <div>
-                  <Label htmlFor="email">Email</Label>
+                  <Label htmlFor="email">Email *</Label>
                   <Input
                     id="email"
+                    name="email"
                     type="email"
                     {...register('email')}
+                    placeholder="Enter student's email address"
                     className={errors.email ? 'border-red-500' : ''}
                   />
                   {errors.email && (
@@ -348,9 +497,10 @@ const AdminStudents = () => {
                 </div>
 
                 <div>
-                  <Label htmlFor="class">Class</Label>
+                  <Label htmlFor="class">Class *</Label>
                   <select
                     id="class"
+                    name="class"
                     {...register('class')}
                     className={`w-full p-2 border rounded-md ${errors.class ? 'border-red-500' : 'border-gray-300'}`}
                   >
@@ -365,10 +515,12 @@ const AdminStudents = () => {
                 </div>
 
                 <div>
-                  <Label htmlFor="rollNumber">Roll Number</Label>
+                  <Label htmlFor="rollNumber">Roll Number *</Label>
                   <Input
                     id="rollNumber"
+                    name="rollNumber"
                     {...register('rollNumber')}
+                    placeholder="Enter roll number"
                     className={errors.rollNumber ? 'border-red-500' : ''}
                   />
                   {errors.rollNumber && (
@@ -501,6 +653,7 @@ const AdminStudents = () => {
             </form>
           </CardContent>
         </Card>
+        </div>
       )}
 
       {/* Students List */}

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { useSelector } from 'react-redux'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/card'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
-import { attendanceAPI, marksAPI, examsAPI } from '../../services/api'
+import { attendanceAPI, marksAPI, examsAPI, studentsAPI } from '../../services/api'
 import { calculateAttendancePercentage, formatPercentage } from '../../utils/formatters'
 import socketService from '../../services/socket.service'
 import { UserCheck, BookOpen, Calendar, TrendingUp } from 'lucide-react'
@@ -13,26 +13,63 @@ const StudentDashboard = () => {
   const [marks, setMarks] = useState([])
   const [upcomingExams, setUpcomingExams] = useState([])
   const [loading, setLoading] = useState(true)
+  const [assignedClass, setAssignedClass] = useState(null)
+  const [todayAssignments, setTodayAssignments] = useState([])
 
   useEffect(() => {
     const fetchDashboardData = async () => {
       try {
-        const [attendanceRes, marksRes, examsRes] = await Promise.all([
+        const [attendanceRes, marksRes, examsRes, myClassRes] = await Promise.all([
           attendanceAPI.get({ studentId: user.id }),
           marksAPI.getByStudent(user.id),
-          examsAPI.getAll({ status: 'upcoming' })
+          examsAPI.getAll({ status: 'upcoming' }),
+          studentsAPI.getMyClass()
         ])
         
         // Ensure we always have arrays, even if API calls fail
         setAttendance(Array.isArray(attendanceRes?.data) ? attendanceRes.data : [])
         setMarks(Array.isArray(marksRes?.data) ? marksRes.data : [])
         setUpcomingExams(Array.isArray(examsRes?.data) ? examsRes.data : [])
+
+        // Assigned class directly from backend
+        const myClass = myClassRes?.data?.data || myClassRes?.data || null
+        setAssignedClass(myClass || null)
+
+        // Build today's timetable-style items from classTeachers
+        if (myClass?.classTeachers && Array.isArray(myClass.classTeachers)) {
+          const todayIdx = new Date().getDay() // 0=Sun ... 6=Sat
+          const dayMap = { 0: 'Sunday', 1: 'Monday', 2: 'Tuesday', 3: 'Wednesday', 4: 'Thursday', 5: 'Friday', 6: 'Saturday' }
+          const todayName = dayMap[todayIdx]
+          
+          const items = myClass.classTeachers.filter(ct => {
+            // Match if explicit single day, or days array contains today, or no day specified (treat as everyday)
+            if (ct.dayOfWeek && typeof ct.dayOfWeek === 'string') {
+              return ct.dayOfWeek.toLowerCase() === todayName.toLowerCase() || ct.dayOfWeek === String(todayIdx)
+            }
+            if (Array.isArray(ct.days)) {
+              return ct.days.some(d => String(d).toLowerCase() === todayName.toLowerCase() || String(d) === String(todayIdx))
+            }
+            return true
+          }).map(ct => ({
+            id: ct.id,
+            title: `${ct.subject || 'Class'} ${myClass.name ? `(${myClass.name})` : ''}`.trim(),
+            time: `${ct.startTime || '--:--'} - ${ct.endTime || '--:--'}`,
+            type: 'Lecture',
+            faculty: ct.teacher?.user?.name || 'TBD',
+            venue: 'Classroom', // Placeholder (no room field in schema)
+          }))
+
+          setTodayAssignments(items)
+        } else {
+          setTodayAssignments([])
+        }
       } catch (error) {
         console.error('Error fetching dashboard data:', error)
         // Set empty arrays as fallback
         setAttendance([])
         setMarks([])
         setUpcomingExams([])
+        setAssignedClass(null)
       } finally {
         setLoading(false)
       }
@@ -98,6 +135,18 @@ const StudentDashboard = () => {
       <div>
         <h1 className="text-3xl font-bold text-gray-900">Welcome back, {user?.name}!</h1>
         <p className="text-gray-600">Here's your academic overview</p>
+        {assignedClass ? (
+          <div className="mt-3 inline-flex items-center px-3 py-1 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
+            <span className="font-medium mr-2">Your Class:</span>
+            <span>
+              {assignedClass.name || `Grade ${assignedClass.grade}${assignedClass.section || ''}`}
+            </span>
+          </div>
+        ) : (
+          <div className="mt-3 inline-flex items-center px-3 py-1 rounded-md bg-yellow-50 text-yellow-700 border border-yellow-200">
+            <span className="font-medium">No class assigned yet. Please contact your admin.</span>
+          </div>
+        )}
       </div>
 
       {/* Stats Cards */}
@@ -151,6 +200,51 @@ const StudentDashboard = () => {
             <p className="text-xs text-muted-foreground">
               This month
             </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Today's Classes */}
+      <div>
+        <Card>
+          <CardHeader className="flex items-center justify-between">
+            <div>
+              <CardTitle>Classes</CardTitle>
+              <CardDescription>Today</CardDescription>
+            </div>
+            {/* View All could route to a timetable page in the future */}
+            {/* <Button variant="link" className="p-0">View All</Button> */}
+          </CardHeader>
+          <CardContent>
+            {todayAssignments.length === 0 ? (
+              <div className="text-sm text-gray-600">No classes scheduled for today.</div>
+            ) : (
+              <div className="space-y-4">
+                {todayAssignments.map(item => (
+                  <div key={item.id} className="rounded-lg border p-4 shadow-sm">
+                    <p className="font-semibold">{item.title}</p>
+                    <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-2 text-sm">
+                      <div className="flex">
+                        <span className="w-20 text-gray-500">Time</span>
+                        <span>: {item.time}</span>
+                      </div>
+                      <div className="flex">
+                        <span className="w-20 text-gray-500">Type</span>
+                        <span>: {item.type}</span>
+                      </div>
+                      <div className="flex">
+                        <span className="w-20 text-gray-500">Faculty</span>
+                        <span>: {item.faculty}</span>
+                      </div>
+                      <div className="flex">
+                        <span className="w-20 text-gray-500">Venue</span>
+                        <span>: {item.venue}</span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>

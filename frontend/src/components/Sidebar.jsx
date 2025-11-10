@@ -17,7 +17,8 @@ import {
   Brain,
   Bell,
   CalendarDays,
-  CreditCard
+  CreditCard,
+  GraduationCap
 } from 'lucide-react'
 
 const Sidebar = ({ isOpen, onClose }) => {
@@ -63,6 +64,7 @@ const Sidebar = ({ isOpen, onClose }) => {
           ...baseItems,
           { name: 'Students', href: '/admin/students', icon: Users },
           { name: 'Teachers', href: '/admin/teachers', icon: Users },
+          { name: 'Classes', href: '/admin/classes', icon: GraduationCap },
           { name: 'Attendance', href: '/admin/attendance', icon: UserCheck },
           { name: 'Exams', href: '/admin/exams', icon: Calendar },
           { name: 'Notice', href: '/admin/notice', icon: Bell },

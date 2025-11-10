@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { prisma } from "../db/prisma";
 import bcrypt from "bcrypt";
 import createHttpError from "http-errors";
+import { AuthedRequest } from "../middlewares/auth.middleware";
 
 /**
  * List all teachers
@@ -107,6 +108,51 @@ export const getTeacher = async (req: Request, res: Response, next: NextFunction
     }
 
     res.json({ success: true, data: teacher });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * Get classes assigned to the currently authenticated teacher.
+ */
+export const getMyClasses = async (req: AuthedRequest, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user?.id) return next(createHttpError(401, "Not authenticated"));
+
+    // Find Teacher by userId first, fallback to id if necessary
+    const teacher = await prisma.teacher.findFirst({
+      where: {
+        OR: [
+          { userId: req.user.id },
+          { id: req.user.id }
+        ]
+      },
+      select: { id: true, userId: true },
+    });
+
+    if (!teacher) {
+      return next(createHttpError(404, "Teacher profile not found"));
+    }
+
+    const assignments = await prisma.classTeacher.findMany({
+      where: { teacherId: teacher.id },
+      include: {
+        class: {
+          include: {
+            students: {
+              include: {
+                user: {
+                  select: { id: true, name: true, email: true }
+                }
+              }
+            }
+          }
+        }
+      }
+    });
+
+    res.json({ success: true, data: assignments });
   } catch (err) {
     next(err);
   }

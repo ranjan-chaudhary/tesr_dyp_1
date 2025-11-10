@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useSelector } from 'react-redux'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { 
@@ -14,8 +15,10 @@ import {
   Search
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { studentsAPI, eventsAPI, noticesAPI } from '@/services/api'
 
 const CalendarPage = () => {
+  const { user } = useSelector(state => state.auth)
   const [currentDate, setCurrentDate] = useState(new Date())
   const [selectedDate, setSelectedDate] = useState(new Date())
   const [events, setEvents] = useState([])
@@ -23,68 +26,147 @@ const CalendarPage = () => {
   const [showEventModal, setShowEventModal] = useState(false)
   const [editingEvent, setEditingEvent] = useState(null)
   const [filterType, setFilterType] = useState('all')
+  const [assignedClass, setAssignedClass] = useState(null)
 
-  // Sample events data - in real app, this would come from API
+  // Build events from the student's assigned class timetable (ClassTeacher)
   useEffect(() => {
-    const sampleEvents = [
-      {
-        id: 1,
-        title: 'Mid-term Examination',
-        description: 'Mathematics and Physics mid-term exams',
-        date: new Date(2024, 2, 15),
-        time: '09:00 AM',
-        endTime: '12:00 PM',
-        type: 'exam',
-        location: 'Main Hall',
-        color: 'red'
-      },
-      {
-        id: 2,
-        title: 'Science Fair',
-        description: 'Annual science fair with project presentations',
-        date: new Date(2024, 2, 20),
-        time: '10:00 AM',
-        endTime: '05:00 PM',
-        type: 'event',
-        location: 'Auditorium',
-        color: 'blue'
-      },
-      {
-        id: 3,
-        title: 'Fee Due Date',
-        description: 'Last date for semester fee payment',
-        date: new Date(2024, 2, 15),
-        time: '11:59 PM',
-        endTime: '11:59 PM',
-        type: 'fee',
-        location: 'Online',
-        color: 'yellow'
-      },
-      {
-        id: 4,
-        title: 'Sports Day',
-        description: 'Annual sports competition',
-        date: new Date(2024, 2, 25),
-        time: '08:00 AM',
-        endTime: '06:00 PM',
-        type: 'event',
-        location: 'Sports Complex',
-        color: 'green'
-      },
-      {
-        id: 5,
-        title: 'Career Guidance Workshop',
-        description: 'Interactive session with industry experts',
-        date: new Date(2024, 2, 18),
-        time: '02:00 PM',
-        endTime: '04:00 PM',
-        type: 'workshop',
-        location: 'Conference Hall',
-        color: 'purple'
+    if (!assignedClass || !Array.isArray(assignedClass.classTeachers)) {
+      // Remove only class-type events; preserve announcements
+      setEvents(prev => prev.filter(e => e.type !== 'class'))
+      return
+    }
+    const today = new Date()
+    const nextDateForWeekday = (weekday) => {
+      const d = new Date(today)
+      const delta = (weekday - d.getDay() + 7) % 7
+      d.setDate(d.getDate() + delta)
+      d.setHours(0,0,0,0)
+      return d
+    }
+    const dayIndex = (val) => {
+      if (val == null) return null
+      const map = { sunday:0,monday:1,tuesday:2,wednesday:3,thursday:4,friday:5,saturday:6 }
+      const s = String(val).toLowerCase()
+      if (map.hasOwnProperty(s)) return map[s]
+      const n = Number(s)
+      return isNaN(n) ? null : n
+    }
+    const mapped = []
+    const dedupe = new Set()
+    for (const ct of assignedClass.classTeachers) {
+      const title = `${ct.subject || 'Class'}${assignedClass.name ? ` (${assignedClass.name})` : ''}`
+      const pushEvent = (weekday) => {
+        const date = nextDateForWeekday(weekday)
+        const key = `${weekday}|${title}|${ct.startTime || ''}|${ct.endTime || ''}`
+        if (dedupe.has(key)) return
+        dedupe.add(key)
+        mapped.push({
+          id: ct.id + '-' + weekday,
+          title,
+          description: '',
+          date,
+          time: ct.startTime || '--:--',
+          endTime: ct.endTime || '--:--',
+          type: 'class',
+          location: 'Classroom',
+          color: 'blue'
+        })
       }
-    ]
-    setEvents(sampleEvents)
+      if (Array.isArray(ct.days) && ct.days.length > 0) {
+        ct.days.forEach(d => {
+          const idx = dayIndex(d)
+          if (idx != null) pushEvent(idx)
+        })
+      } else if (ct.dayOfWeek) {
+        const idx = dayIndex(ct.dayOfWeek)
+        if (idx != null) pushEvent(idx)
+      } else {
+        // Skip entries without a day to avoid duplicates
+        continue
+      }
+    }
+    // Merge: replace class-type events, keep event/notice types
+    setEvents(prev => {
+      const nonClass = prev.filter(e => e.type !== 'class')
+      // dedupe keys across both
+      const dedupe = new Set(nonClass.map(it => `${(it.date instanceof Date ? it.date.toDateString() : String(it.date))}|${it.type}|${it.title}|${it.time}|${it.endTime}`))
+      const merged = [...nonClass]
+      for (const it of mapped) {
+        const key = `${(it.date instanceof Date ? it.date.toDateString() : String(it.date))}|${it.type}|${it.title}|${it.time}|${it.endTime}`
+        if (dedupe.has(key)) continue
+        dedupe.add(key)
+        merged.push(it)
+      }
+      return merged
+    })
+  }, [assignedClass])
+
+  // Fetch admin Events and Notices visible to this student and merge into calendar
+  useEffect(() => {
+    const loadAnnouncements = async () => {
+      try {
+        const todayIso = new Date().toISOString().slice(0, 10)
+        const [evRes, noRes] = await Promise.all([
+          eventsAPI.getAll({ after: todayIso }),
+          noticesAPI.getAll({ after: todayIso })
+        ])
+        const evRaw = Array.isArray(evRes?.data?.data) ? evRes.data.data : (Array.isArray(evRes?.data) ? evRes.data : [])
+        const noRaw = Array.isArray(noRes?.data?.data) ? noRes.data.data : (Array.isArray(noRes?.data) ? noRes.data : [])
+        const mappedEvents = (evRaw || []).map(e => ({
+          id: e.id,
+          title: e.title,
+          description: e.description || '',
+          date: e.date ? new Date(e.date) : new Date(),
+          time: e.startTime || '--:--',
+          endTime: e.endTime || '--:--',
+          type: 'event',
+          location: e.location || 'Campus',
+          color: 'green'
+        }))
+        const mappedNotices = (noRaw || []).map(n => ({
+          id: n.id,
+          title: n.title,
+          description: n.content || '',
+          date: n.date ? new Date(n.date) : new Date(),
+          time: '',
+          endTime: '',
+          type: 'notice',
+          location: 'Notice',
+          color: 'yellow'
+        }))
+        // Merge with existing class timetable events and dedupe
+        setEvents(prev => {
+          const all = [...prev, ...mappedEvents, ...mappedNotices]
+          const seen = new Set()
+          const out = []
+          for (const it of all) {
+            const key = `${(it.date instanceof Date ? it.date.toDateString() : String(it.date))}|${it.type}|${it.title}|${it.time}|${it.endTime}`
+            if (seen.has(key)) continue
+            seen.add(key)
+            out.push(it)
+          }
+          return out
+        })
+      } catch {
+        // Ignore fetch errors to avoid breaking calendar
+      }
+    }
+    loadAnnouncements()
   }, [])
+
+  // Resolve student's assigned class to display on calendar
+  useEffect(() => {
+    const loadClass = async () => {
+      try {
+        const res = await studentsAPI.getMyClass()
+        const myClass = res?.data?.data || res?.data || null
+        setAssignedClass(myClass || null)
+      } catch (e) {
+        setAssignedClass(null)
+      }
+    }
+    if (user?.id) loadClass()
+  }, [user])
 
   const getDaysInMonth = (date) => {
     const year = date.getFullYear()
@@ -146,6 +228,8 @@ const CalendarPage = () => {
         return 'bg-red-100 text-red-800 border-red-200'
       case 'event':
         return 'bg-blue-100 text-blue-800 border-blue-200'
+      case 'notice':
+        return 'bg-yellow-100 text-yellow-800 border-yellow-200'
       case 'fee':
         return 'bg-yellow-100 text-yellow-800 border-yellow-200'
       case 'workshop':
@@ -188,6 +272,17 @@ const CalendarPage = () => {
           <Calendar className="w-6 h-6 text-primary" />
           <h1 className="text-2xl font-bold">Calendar</h1>
         </div>
+
+        {assignedClass ? (
+          <div className="px-3 py-1 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
+            <span className="font-medium mr-2">Class:</span>
+            <span>{assignedClass.name || `Grade ${assignedClass.grade}${assignedClass.section || ''}`}</span>
+          </div>
+        ) : (
+          <div className="px-3 py-1 rounded-md bg-yellow-50 text-yellow-700 border border-yellow-200">
+            <span className="font-medium">No class assigned</span>
+          </div>
+        )}
         
         <div className="flex items-center space-x-3">
           {/* View Mode Toggle */}
@@ -413,9 +508,9 @@ const CalendarPage = () => {
             </div>
           </Card>
 
-          {/* Upcoming Events */}
+          {/* Upcoming Class Schedule */}
           <Card className="p-4">
-            <h3 className="font-semibold mb-3">Upcoming Events</h3>
+            <h3 className="font-semibold mb-3">Upcoming Class Schedule</h3>
             <div className="space-y-2">
               {events
                 .filter(event => event.date >= new Date())

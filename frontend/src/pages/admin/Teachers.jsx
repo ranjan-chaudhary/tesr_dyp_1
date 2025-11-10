@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useForm } from 'react-hook-form'
 import { yupResolver } from '@hookform/resolvers/yup'
 import * as yup from 'yup'
@@ -8,7 +8,7 @@ import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
 import { teachersAPI } from '../../services/api'
 import { formatDate, formatPhone } from '../../utils/formatters'
-import { GraduationCap, Plus, Edit, Trash2, Search, UserPlus } from 'lucide-react'
+import { GraduationCap, Plus, Edit, Trash2, Search, UserPlus, X } from 'lucide-react'
 
 const schema = yup.object({
   name: yup.string().required('Name is required'),
@@ -42,14 +42,73 @@ const AdminTeachers = () => {
   } = useForm({
     resolver: yupResolver(schema),
     defaultValues: {
+      name: '',
+      email: '',
+      password: '',
       subjects: [],
-      classes: []
+      classes: [],
+      gender: '',
+      phone: '',
+      address: '',
+      qualification: '',
+      experience: 0
     }
   })
+
+  const fetchTeachers = async () => {
+    try {
+      const response = await teachersAPI.getAll()
+      console.log('Teachers API response:', response?.data)
+      const teachersData = Array.isArray(response?.data?.data) ? response.data.data : []
+      console.log('Teachers data length:', teachersData.length)
+      console.log('First teacher:', teachersData[0])
+      setTeachers(teachersData)
+    } catch (error) {
+      console.error('Error fetching teachers:', error)
+      setTeachers([])
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const subjects = ['Mathematics', 'Physics', 'Chemistry', 'Biology', 'English', 'History', 'Geography', 'Computer Science']
+  const classes = ['10A', '10B', '11A', '11B', '12A', '12B']
+
+  // Helper function to focus form instantly (modal appears instantly)
+  const focusForm = useCallback(() => {
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        const formCard = document.querySelector('[data-teacher-form]')
+        if (formCard) {
+          // Add a subtle highlight animation to draw attention
+          formCard.style.transition = 'box-shadow 0.2s ease, transform 0.2s ease'
+          formCard.style.boxShadow = '0 0 0 2px rgba(59, 130, 246, 0.2)'
+          formCard.style.transform = 'scale(1.01)'
+          setTimeout(() => {
+            formCard.style.boxShadow = ''
+            formCard.style.transform = ''
+          }, 300)
+
+          // Focus on first input field instantly
+          const firstInput = formCard.querySelector('input[name="name"]')
+          if (firstInput) {
+            firstInput.focus()
+          }
+        }
+      }, 50)
+    })
+  }, [])
 
   useEffect(() => {
     fetchTeachers()
   }, [])
+
+  // Focus form when it opens (instant, no scrolling)
+  useEffect(() => {
+    if (isFormOpen) {
+      focusForm()
+    }
+  }, [isFormOpen, focusForm])
 
   useEffect(() => {
     let filtered = Array.isArray(teachers) ? [...teachers] : []
@@ -70,25 +129,6 @@ const AdminTeachers = () => {
 
     setFilteredTeachers(filtered)
   }, [teachers, searchTerm, selectedSubject])
-
-  const fetchTeachers = async () => {
-    try {
-      const response = await teachersAPI.getAll()
-      console.log('Teachers API response:', response?.data)
-      const teachersData = Array.isArray(response?.data?.data) ? response.data.data : []
-      console.log('Teachers data length:', teachersData.length)
-      console.log('First teacher:', teachersData[0])
-      setTeachers(teachersData)
-    } catch (error) {
-      console.error('Error fetching teachers:', error)
-      setTeachers([])
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const subjects = ['Mathematics', 'Physics', 'Chemistry', 'Biology', 'English', 'History', 'Geography', 'Computer Science']
-  const classes = ['10A', '10B', '11A', '11B', '12A', '12B']
 
   const onSubmit = async (data) => {
     setSaving(true)
@@ -220,7 +260,22 @@ const AdminTeachers = () => {
           <p className="text-gray-600">Manage teaching staff and their information</p>
         </div>
         <Button
-          onClick={() => setIsFormOpen(true)}
+          onClick={() => {
+            setEditingTeacher(null) // Ensure we're in add mode, not edit mode
+            reset({
+              name: '',
+              email: '',
+              password: '',
+              subjects: [],
+              classes: [],
+              gender: '',
+              phone: '',
+              address: '',
+              qualification: '',
+              experience: 0
+            }) // Reset form with default values
+            setIsFormOpen(true) // Open form after reset
+          }}
           className="flex items-center space-x-2"
         >
           <Plus className="w-4 h-4" />
@@ -323,21 +378,49 @@ const AdminTeachers = () => {
 
       {/* Teacher Form Modal */}
       {isFormOpen && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{editingTeacher ? 'Edit Teacher' : 'Add New Teacher'}</CardTitle>
-            <CardDescription>
-              {editingTeacher ? 'Update teacher information' : 'Enter teacher details'}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
+        <div 
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black bg-opacity-50 backdrop-blur-sm"
+          onClick={(e) => {
+            // Close modal if clicking on backdrop
+            if (e.target === e.currentTarget) {
+              handleCloseForm()
+            }
+          }}
+        >
+          <Card 
+            data-teacher-form
+            className="w-full max-w-4xl max-h-[90vh] overflow-y-auto bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <CardHeader className="relative">
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle>{editingTeacher ? 'Edit Teacher' : 'Add New Teacher'}</CardTitle>
+                  <CardDescription>
+                    {editingTeacher ? 'Update teacher information' : 'Enter teacher details'}
+                  </CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={handleCloseForm}
+                  className="absolute right-4 top-4"
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <Label htmlFor="name">Full Name</Label>
+                  <Label htmlFor="name">Full Name *</Label>
                   <Input
                     id="name"
+                    name="name"
                     {...register('name')}
+                    placeholder="Enter teacher's full name"
                     className={errors.name ? 'border-red-500' : ''}
                   />
                   {errors.name && (
@@ -513,6 +596,7 @@ const AdminTeachers = () => {
             </form>
           </CardContent>
         </Card>
+        </div>
       )}
 
       {/* Teachers List */}

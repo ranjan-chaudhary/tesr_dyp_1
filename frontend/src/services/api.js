@@ -76,6 +76,7 @@ export const authAPI = {
 export const studentsAPI = {
   getAll: () => api.get('/students'),
   getById: (id) => api.get(`/students/${id}`),
+  getMyClass: () => api.get('/students/me/class'),
   create: (student) => api.post('/students', student),
   update: (id, student) => api.put(`/students/${id}`, student),
   delete: (id) => api.delete(`/students/${id}`),
@@ -86,6 +87,7 @@ export const teachersAPI = {
   getAll: () => api.get('/teachers'),
   getById: (id) => api.get(`/teachers/${id}`),
   getMyStudents: (teacherId) => api.get(`/teachers/${teacherId}/students`),
+  getMyClasses: () => api.get('/teachers/me/classes'),
   create: (teacher) => api.post('/teachers', teacher),
   update: (id, teacher) => api.put(`/teachers/${id}`, teacher),
   delete: (id) => api.delete(`/teachers/${id}`),
@@ -217,4 +219,32 @@ export const examQuestionsAPI = {
   download: (id) => api.get(`/exam-questions/${id}/download`, { responseType: 'blob' }),
   getExtractedQuestions: (examId) => api.get(`/exam-questions/${examId}/extracted`),
   submitExamAnswers: (data) => api.post('/exam-answers/submit', data),
+}
+
+// Classes API
+export const classesAPI = {
+  getAll: () => api.get('/classes'),
+  getById: (id) => api.get(`/classes/${id}`),
+  create: (classData) => api.post('/classes', classData),
+  update: (id, classData) => api.put(`/classes/${id}`, classData),
+  delete: (id) => api.delete(`/classes/${id}`),
+  assignTeacher: (assignmentData) => api.post(`/classes/${assignmentData.classId}/teachers`, assignmentData),
+  getClassTeachers: (classId) => api.get(`/classes/${classId}/teachers`),
+  removeTeacher: (assignmentId) => api.delete(`/classes/teachers/${assignmentId}`),
+  assignStudent: (studentId, classId) => api.post('/classes/students/assign', { studentId, classId }),
+  getClassStudents: (classId) => api.get(`/classes/${classId}/students`),
+}
+
+// Events API
+export const eventsAPI = {
+  getAll: (params = {}) => api.get('/events', { params }),
+  create: (data) => api.post('/events', data),
+  delete: (id) => api.delete(`/events/${id}`),
+}
+
+// Notices API
+export const noticesAPI = {
+  getAll: (params = {}) => api.get('/notices', { params }),
+  create: (data) => api.post('/notices', data),
+  delete: (id) => api.delete(`/notices/${id}`),
 }

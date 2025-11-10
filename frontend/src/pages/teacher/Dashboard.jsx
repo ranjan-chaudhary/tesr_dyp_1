@@ -17,11 +17,13 @@ const TeacherDashboard = () => {
   const [teacherQuizzes, setTeacherQuizzes] = useState([])
   const [selectedSub, setSelectedSub] = useState('') // quizId | examId | subject
   const [quizResultsCache, setQuizResultsCache] = useState({}) // { [quizId]: submissions[] }
+  const [assignedClasses, setAssignedClasses] = useState([])
+  const [todaySchedule, setTodaySchedule] = useState([])
 
   useEffect(() => {
     const fetchDashboardData = async () => {
       try {
-        const [studentsRes, attendanceRes, marksRes, examsRes, myQuizzesRes] = await Promise.all([
+        const [studentsRes, attendanceRes, marksRes, examsRes, myQuizzesRes, myClassesRes] = await Promise.all([
           // Students under this teacher (by subject/department)
           teachersAPI.getMyStudents(user.id).catch(() => ({ data: { data: [] } })),
           // Attendance filtered by teacher (supports teacherId or userId on backend)
@@ -32,6 +34,8 @@ const TeacherDashboard = () => {
           examsAPI.getAll({ teacherId: user.id }).catch(() => ({ data: { data: [] } })),
           // Quizzes created by this teacher
           quizAPI.getMyQuizzes().catch(() => ({ data: { data: [] } })),
+          // Classes taught by this teacher
+          teachersAPI.getMyClasses().catch(() => ({ data: { data: [] } })),
         ])
 
         // Fallbacks if the filtered queries return empty but global data exists
@@ -85,12 +89,44 @@ const TeacherDashboard = () => {
           } catch {}
         }
 
+        // Normalize classes taught
+        const myClassesData = Array.isArray(myClassesRes?.data?.data)
+          ? myClassesRes.data.data
+          : Array.isArray(myClassesRes?.data)
+            ? myClassesRes.data
+            : []
+        console.log('[TeacherDashboard] classes response:', myClassesData)
+
+        // Build today's schedule from assignments
+        const dayIdx = new Date().getDay()
+        const dayName = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][dayIdx]
+        const schedule = (Array.isArray(myClassesData) ? myClassesData : []).filter(ct => {
+          if (ct.dayOfWeek) {
+            const val = String(ct.dayOfWeek).toLowerCase()
+            return val === dayName.toLowerCase() || val === String(dayIdx)
+          }
+          if (Array.isArray(ct.days)) {
+            return ct.days.some(d => String(d).toLowerCase() === dayName.toLowerCase() || String(d) === String(dayIdx))
+          }
+          return true
+        }).map(ct => ({
+          id: ct.id,
+          className: ct.class?.name || `Grade ${ct.class?.grade || ''}${ct.class?.section || ''}`.trim(),
+          subject: ct.subject || 'Subject',
+          time: `${ct.startTime || '--:--'} - ${ct.endTime || '--:--'}`,
+          venue: 'Classroom', // placeholder
+          studentCount: Array.isArray(ct.class?.students) ? ct.class.students.length : 0,
+        }))
+
         // Set state
         setStudents(Array.isArray(safeStudents) ? safeStudents : [])
         setAttendance(Array.isArray(attendanceData) ? attendanceData : [])
         setMarks(Array.isArray(marksData) ? marksData : [])
         setExams(Array.isArray(examsData) ? examsData : [])
         setTeacherQuizzes(Array.isArray(quizzesData) ? quizzesData : [])
+        console.log('[TeacherDashboard] today schedule:', schedule)
+        setAssignedClasses(Array.isArray(myClassesData) ? myClassesData : [])
+        setTodaySchedule(schedule)
       } catch (error) {
         console.error('Error fetching dashboard data:', error)
         // Set empty arrays as fallback
@@ -99,6 +135,8 @@ const TeacherDashboard = () => {
         setMarks([])
         setExams([])
         setTeacherQuizzes([])
+        setAssignedClasses([])
+        setTodaySchedule([])
       } finally {
         setLoading(false)
       }
@@ -108,6 +146,56 @@ const TeacherDashboard = () => {
       fetchDashboardData()
     }
   }, [user])
+
+  // Today's Classes card
+  const TodayClassesCard = () => (
+    <Card>
+      <CardHeader className="flex items-center justify-between">
+        <div>
+          <CardTitle>Today&apos;s Classes</CardTitle>
+          <CardDescription>Your schedule for today</CardDescription>
+        </div>
+        <div className="text-xs text-gray-500">
+          {new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}
+        </div>
+      </CardHeader>
+      <CardContent>
+        {todaySchedule.length === 0 ? (
+          <div className="rounded-md border border-dashed border-gray-300 p-4 text-sm text-gray-600">
+            <p className="font-medium text-gray-700">No classes scheduled for today.</p>
+            <p className="mt-2">
+              If you recently received a new class assignment, please refresh the page.
+              Admin users can assign classes via <span className="font-medium">Admin → Classes</span>.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {todaySchedule.map(item => (
+              <div key={item.id} className="rounded-lg border p-4 shadow-sm bg-white">
+                <div className="flex items-center justify-between">
+                  <p className="font-semibold text-gray-900">
+                    {item.subject}
+                    {item.className ? ` · ${item.className}` : ''}
+                  </p>
+                  <span className="text-sm font-medium text-blue-600">{item.time}</span>
+                </div>
+                <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-2 text-sm text-gray-700">
+                  <div className="flex items-start">
+                    <span className="w-20 text-gray-500">Students</span>
+                    <span>: {item.studentCount}</span>
+                  </div>
+                  <div className="flex items-start">
+                    <span className="w-20 text-gray-500">Venue</span>
+                    <span>: {item.venue}</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
 
   // Calculate statistics
   const totalStudents = Array.isArray(students) ? students.length : 0
@@ -263,6 +351,9 @@ const TeacherDashboard = () => {
         <h1 className="text-3xl font-bold text-gray-900">Welcome back, {user?.name}!</h1>
         <p className="text-gray-600">Here's your teaching overview</p>
       </div>
+
+      {/* Today's Classes */}
+      <TodayClassesCard />
 
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">

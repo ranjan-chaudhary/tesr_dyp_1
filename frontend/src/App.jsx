@@ -56,6 +56,7 @@ import AdminNotice from './pages/admin/Notice'
 import AdminEvent from './pages/admin/Event'
 import AdminStudentFees from './pages/admin/StudentFees'
 import FeeAllocation from './pages/admin/FeeAllocation'
+import Classes from './pages/admin/Classes'
 
 function App() {
   const dispatch = useDispatch()
@@ -181,6 +182,7 @@ function App() {
             <Route path="event" element={<AdminEvent />} />
             <Route path="fee-allocation" element={<FeeAllocation />} />
             <Route path="student-fees" element={<AdminStudentFees />} />
+            <Route path="classes" element={<Classes />} />
             <Route path="calendar" element={<AdminCalendar />} />
             <Route path="" element={<Navigate to="dashboard" replace />} />
           </Route>

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { CalendarDays, MapPin, Clock, Users, Plus, Edit, Trash2, Filter, Save, X } from 'lucide-react'
+import { eventsAPI, classesAPI } from '@/services/api'
 
 const AdminEvent = () => {
   const [events, setEvents] = useState([])
@@ -23,94 +24,42 @@ const AdminEvent = () => {
     status: 'upcoming',
     participants: 0,
     organizer: '',
-    budget: 0
+    budget: 0,
+    audience: 'ALL',      // ALL | CLASS
+    classId: ''           // required when audience = CLASS
   })
+  const [classes, setClasses] = useState([])
 
   useEffect(() => {
-    // Simulate API call
-    setTimeout(() => {
-      setEvents([
-        {
-          id: 1,
-          title: 'Annual Sports Day',
-          description: 'School-wide sports competition with various events including athletics, team sports, and cultural performances.',
-          date: '2024-03-30',
-          time: '08:00 AM - 05:00 PM',
-          location: 'Sports Complex',
-          category: 'sports',
-          status: 'upcoming',
-          participants: 500,
-          organizer: 'Sports Committee',
-          budget: 50000
-        },
-        {
-          id: 2,
-          title: 'Science Exhibition',
-          description: 'Annual science exhibition showcasing innovative projects by students from all grades.',
-          date: '2024-03-20',
-          time: '10:00 AM - 04:00 PM',
-          location: 'Main Auditorium',
+    const load = async () => {
+      try {
+        const res = await eventsAPI.getAll()
+        const raw = Array.isArray(res?.data?.data) ? res.data.data : (Array.isArray(res?.data) ? res.data : [])
+        const mapped = (raw || []).map(e => ({
+          id: e.id,
+          title: e.title,
+          description: e.description || '',
+          date: e.date ? String(e.date).slice(0,10) : '',
+          time: [e.startTime, e.endTime].filter(Boolean).join(' - '),
+          location: e.location || '',
           category: 'academic',
           status: 'upcoming',
-          participants: 200,
-          organizer: 'Science Department',
-          budget: 25000
-        },
-        {
-          id: 3,
-          title: 'Cultural Festival',
-          description: 'Multi-day cultural festival featuring music, dance, drama, and art exhibitions.',
-          date: '2024-03-25',
-          time: '09:00 AM - 08:00 PM',
-          location: 'Campus Ground',
-          category: 'cultural',
-          status: 'upcoming',
-          participants: 300,
-          organizer: 'Cultural Committee',
-          budget: 75000
-        },
-        {
-          id: 4,
-          title: 'Parent-Teacher Association Meeting',
-          description: 'Quarterly PTA meeting to discuss school policies, academic performance, and upcoming events.',
-          date: '2024-03-15',
-          time: '06:00 PM - 08:00 PM',
-          location: 'Main Hall',
-          category: 'meeting',
-          status: 'upcoming',
-          participants: 150,
-          organizer: 'PTA Committee',
-          budget: 5000
-        },
-        {
-          id: 5,
-          title: 'Career Guidance Workshop',
-          description: 'Interactive workshop with industry experts to help students plan their career paths.',
-          date: '2024-03-18',
-          time: '02:00 PM - 05:00 PM',
-          location: 'Conference Hall',
-          category: 'workshop',
-          status: 'upcoming',
-          participants: 100,
-          organizer: 'Career Counseling Cell',
-          budget: 15000
-        },
-        {
-          id: 6,
-          title: 'Annual Day Celebration',
-          description: 'Grand annual day celebration with award ceremony, cultural performances, and guest speeches.',
-          date: '2024-02-28',
-          time: '06:00 PM - 10:00 PM',
-          location: 'Main Auditorium',
-          category: 'celebration',
-          status: 'completed',
-          participants: 400,
-          organizer: 'Event Management Team',
-          budget: 100000
-        }
-      ])
-      setLoading(false)
-    }, 1000)
+          participants: 0,
+          organizer: 'Admin',
+          budget: 0
+        }))
+        setEvents(mapped)
+        // Load classes for audience=CLASS targeting
+        const classRes = await classesAPI.getAll()
+        const classRaw = Array.isArray(classRes?.data?.data) ? classRes.data.data : (Array.isArray(classRes?.data) ? classRes.data : [])
+        setClasses(classRaw || [])
+      } catch {
+        setEvents([])
+      } finally {
+        setLoading(false)
+      }
+    }
+    load()
   }, [])
 
   const getCategoryColor = (category) => {
@@ -147,34 +96,71 @@ const AdminEvent = () => {
     }
   }
 
-  const handleCreateEvent = () => {
+  const handleCreateEvent = async () => {
     if (!eventForm.title.trim() || !eventForm.description.trim() || !eventForm.date || !eventForm.time) {
       alert('Please fill in all required fields')
       return
     }
-
-    const newEvent = {
-      id: Date.now(),
-      ...eventForm,
-      participants: parseInt(eventForm.participants) || 0,
-      budget: parseInt(eventForm.budget) || 0
+    if (eventForm.audience === 'CLASS' && !eventForm.classId) {
+      alert('Please select a class for CLASS audience')
+      return
     }
 
-    setEvents([newEvent, ...events])
-    setShowCreateModal(false)
-    setEventForm({
-      title: '',
-      description: '',
-      date: '',
-      time: '',
-      location: '',
-      category: 'academic',
-      status: 'upcoming',
-      participants: 0,
-      organizer: '',
-      budget: 0
-    })
+    // Split "HH:MM - HH:MM" or similar
+    const parts = String(eventForm.time).split('-')
+    const start = parts[0]?.trim() || ''
+    const end = parts[1]?.trim() || ''
+    try {
+      const payload = {
+        title: eventForm.title.trim(),
+        description: eventForm.description.trim(),
+        date: eventForm.date,
+        startTime: start,
+        endTime: end,
+        location: eventForm.location || '',
+        audience: eventForm.audience || 'ALL',
+        classId: eventForm.audience === 'CLASS' ? (eventForm.classId || null) : null,
+      }
+      const res = await eventsAPI.create(payload)
+      const created = res?.data?.data || res?.data
+      setEvents(prev => [
+        {
+          id: created?.id || Date.now(),
+          title: payload.title,
+          description: payload.description,
+          date: payload.date,
+          time: [payload.startTime, payload.endTime].filter(Boolean).join(' - '),
+          location: payload.location,
+          category: 'academic',
+          status: 'upcoming',
+          participants: parseInt(eventForm.participants) || 0,
+          organizer: 'Admin',
+          budget: parseInt(eventForm.budget) || 0
+        },
+        ...prev
+      ])
+      setShowCreateModal(false)
+      setEventForm({
+        title: '',
+        description: '',
+        date: '',
+        time: '',
+        location: '',
+        category: 'academic',
+        status: 'upcoming',
+        participants: 0,
+        organizer: '',
+        budget: 0,
+        audience: 'ALL',
+        classId: ''
+      })
+    } catch (e) {
+      alert('Failed to create event')
+    }
   }
+
+  // Inject Audience + Class selectors in the form UI (inside modal content)
+  // Add below the Location input group
 
   const handleEditEvent = (event) => {
     setEditingEvent(event)
@@ -601,6 +587,39 @@ const AdminEvent = () => {
                     onChange={(e) => setEventForm({...eventForm, location: e.target.value})}
                     placeholder="Enter event location"
                   />
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <Label htmlFor="audience">Audience</Label>
+                    <select
+                      id="audience"
+                      value={eventForm.audience}
+                      onChange={(e) => setEventForm({ ...eventForm, audience: e.target.value })}
+                      className="w-full p-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary"
+                    >
+                      <option value="ALL">All Students & Teachers</option>
+                      <option value="CLASS">Specific Class</option>
+                    </select>
+                  </div>
+                  {eventForm.audience === 'CLASS' && (
+                    <div>
+                      <Label htmlFor="classId">Class</Label>
+                      <select
+                        id="classId"
+                        value={eventForm.classId}
+                        onChange={(e) => setEventForm({ ...eventForm, classId: e.target.value })}
+                        className="w-full p-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary"
+                      >
+                        <option value="">Select class</option>
+                        {classes.map(cls => (
+                          <option key={cls.id} value={cls.id}>
+                            {cls.name || `${cls.grade || ''}${cls.section || ''}`.trim()}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
                 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useSelector } from 'react-redux'
+import { teachersAPI } from '@/services/api'
 
 const TeacherCalendar = () => {
   const [currentDate, setCurrentDate] = useState(new Date())
@@ -24,71 +25,80 @@ const TeacherCalendar = () => {
   const [showEventModal, setShowEventModal] = useState(false)
   const [editingEvent, setEditingEvent] = useState(null)
   const [filterType, setFilterType] = useState('all')
-  const { role } = useSelector(state => state.auth)
+  const { user } = useSelector(state => state.auth)
+  const role = user?.role ? String(user.role).toUpperCase() : ''
 
-  // Sample events data for teachers
+  // Load teacher's classes and map to calendar events for the current week
   useEffect(() => {
-    const sampleEvents = [
-      {
-        id: 1,
-        title: 'Grade 10 Math Exam',
-        description: 'Mid-term examination for Grade 10 Mathematics',
-        date: new Date(2024, 2, 15),
-        time: '09:00 AM',
-        endTime: '12:00 PM',
-        type: 'exam',
-        location: 'Room 101',
-        color: 'red',
-        class: 'Grade 10A'
-      },
-      {
-        id: 2,
-        title: 'Faculty Meeting',
-        description: 'Monthly faculty meeting to discuss curriculum updates',
-        date: new Date(2024, 2, 18),
-        time: '03:00 PM',
-        endTime: '04:30 PM',
-        type: 'meeting',
-        location: 'Conference Room',
-        color: 'blue'
-      },
-      {
-        id: 3,
-        title: 'Parent-Teacher Conference',
-        description: 'Scheduled meetings with parents of Grade 10A students',
-        date: new Date(2024, 2, 22),
-        time: '02:00 PM',
-        endTime: '05:00 PM',
-        type: 'conference',
-        location: 'Room 101',
-        color: 'green'
-      },
-      {
-        id: 4,
-        title: 'Professional Development Workshop',
-        description: 'Training session on new teaching methodologies',
-        date: new Date(2024, 2, 25),
-        time: '10:00 AM',
-        endTime: '12:00 PM',
-        type: 'workshop',
-        location: 'Training Center',
-        color: 'purple'
-      },
-      {
-        id: 5,
-        title: 'Grade 10B Math Class',
-        description: 'Regular mathematics class',
-        date: new Date(2024, 2, 20),
-        time: '11:00 AM',
-        endTime: '12:00 PM',
+    const load = async () => {
+      try {
+        const res = await teachersAPI.getMyClasses()
+        const rows = Array.isArray(res?.data?.data) ? res.data.data
+          : (Array.isArray(res?.data) ? res.data : [])
+        console.log('[TeacherCalendar] fetched classes:', rows)
+        const today = new Date()
+        // Helper: get date of next occurrence of a weekday (0=Sun..6=Sat)
+        const nextDateForWeekday = (weekday) => {
+          const d = new Date(today)
+          const delta = (weekday - d.getDay() + 7) % 7
+          d.setDate(d.getDate() + delta)
+          d.setHours(0,0,0,0)
+          return d
+        }
+        const dayIndex = (val) => {
+          if (val == null) return null
+          const map = { sunday:0,monday:1,tuesday:2,wednesday:3,thursday:4,friday:5,saturday:6 }
+          const s = String(val).toLowerCase()
+          if (map.hasOwnProperty(s)) return map[s]
+          const n = Number(s)
+          return isNaN(n) ? null : n
+        }
+    const mapped = []
+    const dedupe = new Set()
+    for (const ct of (rows || [])) {
+          const baseTitle = `${ct.subject || 'Class'}${ct.class?.name ? ` (${ct.class.name})` : ''}`
+          const pushEvent = (weekday) => {
+            const date = nextDateForWeekday(weekday)
+        const key = `${weekday}|${baseTitle}|${ct.startTime || ''}|${ct.endTime || ''}|${ct.class?.id || ''}`
+        if (dedupe.has(key)) return
+        dedupe.add(key)
+        mapped.push({
+              id: ct.id + '-' + weekday,
+              title: baseTitle,
+              description: '',
+              date,
+              time: ct.startTime || '--:--',
+              endTime: ct.endTime || '--:--',
         type: 'class',
-        location: 'Room 102',
+              location: 'Classroom',
         color: 'blue',
-        class: 'Grade 10B'
+              class: ct.class?.name || ''
+            })
+          }
+      if (Array.isArray(ct.days) && ct.days.length > 0) {
+            ct.days.forEach(d => {
+              const idx = dayIndex(d)
+              if (idx != null) pushEvent(idx)
+            })
+      } else if (ct.dayOfWeek) {
+            const idx = dayIndex(ct.dayOfWeek)
+            if (idx != null) pushEvent(idx)
+      } else {
+        // Skip entries without a day; avoid flooding a single day with duplicates
+        continue
+          }
+        }
+        console.log('[TeacherCalendar] mapped events:', mapped)
+        setEvents(mapped)
+      } catch (e) {
+        console.error('[TeacherCalendar] failed to load classes', e)
+        setEvents([])
       }
-    ]
-    setEvents(sampleEvents)
-  }, [])
+    }
+    if (user?.id) {
+      load()
+    }
+  }, [user])
 
   const getDaysInMonth = (date) => {
     const year = date.getFullYear()
@@ -232,7 +242,7 @@ const TeacherCalendar = () => {
           </div>
 
           {/* Add Event Button */}
-          {role === 'admin' && (
+          {role === 'ADMIN' && (
             <Button
               onClick={() => setShowEventModal(true)}
               className="flex items-center space-x-2"

@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { prisma } from "../db/prisma";
 import createHttpError from "http-errors";
 import bcrypt from "bcrypt";
+import { AuthedRequest } from "../middlewares/auth.middleware";
 
 /**
  * List all students
@@ -9,6 +10,8 @@ import bcrypt from "bcrypt";
 export const listStudents = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const students = await prisma.student.findMany({
+      // Keep includes minimal to avoid runtime errors if the Prisma Client
+      // has not yet been regenerated with the latest relations.
       include: { user: true },
       orderBy: { createdAt: "desc" },
     });
@@ -35,6 +38,48 @@ export const getStudent = async (req: Request, res: Response, next: NextFunction
     }
 
     res.json({ success: true, data: student });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * Get the currently authenticated student's class assignment.
+ * Returns null data if the student has no class yet.
+ */
+export const getMyClass = async (req: AuthedRequest, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user?.id) return next(createHttpError(401, "Not authenticated"));
+
+    // Find the Student row by linked userId
+    const student = await prisma.student.findFirst({
+      where: { userId: req.user.id },
+      select: { id: true, classId: true },
+    });
+
+    if (!student?.classId) {
+      return res.json({ success: true, data: null });
+    }
+
+    // Fetch class by id (avoid relying on relation presence in generated client)
+    const cls = await prisma.class.findUnique({
+      where: { id: student.classId },
+      include: {
+        classTeachers: {
+          include: {
+            teacher: {
+              include: {
+                user: {
+                  select: { id: true, name: true, email: true }
+                }
+              }
+            }
+          }
+        },
+      },
+    });
+
+    return res.json({ success: true, data: cls });
   } catch (err) {
     next(err);
   }
