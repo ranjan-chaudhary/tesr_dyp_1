@@ -147,11 +147,10 @@ const TeacherEvent = () => {
     }
   }
 
-  const upcomingEvents = events.filter(event => event.status === 'upcoming')
-  const completedEvents = events.filter(event => event.status === 'completed')
-  const filteredEvents = events.filter(event => 
-    filterType === 'all' || event.category === filterType
-  )
+  // Apply category filter first, then compute sections and stats
+  const filteredEvents = events.filter(event => filterType === 'all' || event.category === filterType)
+  const upcomingEvents = filteredEvents.filter(event => event.status === 'upcoming')
+  const completedEvents = filteredEvents.filter(event => event.status === 'completed')
 
   if (loading) {
     return (
@@ -195,7 +194,7 @@ const TeacherEvent = () => {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm font-medium text-gray-600">Total Events</p>
-              <p className="text-2xl font-bold text-gray-900">{events.length}</p>
+              <p className="text-2xl font-bold text-gray-900">{filteredEvents.length}</p>
             </div>
             <CalendarDays className="w-8 h-8 text-gray-400" />
           </div>

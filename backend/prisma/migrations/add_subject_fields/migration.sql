@@ -1,8 +1,5 @@
--- Add subject field to Student model
-ALTER TABLE "Student" ADD COLUMN "subject" TEXT;
-
--- Add subject field to Teacher model (if not already exists as department)
--- ALTER TABLE "Teacher" ADD COLUMN "subject" TEXT;
+-- Subject column already exists in Student table in current schema.
+-- (Previously added in earlier migration.) No structural changes required here.
 
 -- Update existing records to have default subjects
 UPDATE "Student" SET "subject" = 'Mathematics' WHERE "subject" IS NULL;

@@ -7,6 +7,7 @@ import { Input } from '../../components/ui/input'
 import { Label } from '../../components/ui/label'
 import { marksAPI, studentsAPI, examsAPI } from '../../services/api'
 import { Upload, Plus, Trash2, Save, FileSpreadsheet, Eye, Edit } from 'lucide-react'
+import { parseExcelOrCsv, downloadTemplateCsv } from '../../utils/excelParser'
 
 const TeacherMarksUpload = () => {
   const { user } = useSelector(state => state.auth)
@@ -201,7 +202,7 @@ const TeacherMarksUpload = () => {
       <Card>
         <CardHeader>
           <CardTitle>Marks Entry</CardTitle>
-          <CardDescription>Select exam and enter marks for students</CardDescription>
+          <CardDescription>Select exam and enter marks for students, or upload from Excel/CSV</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
@@ -269,6 +270,8 @@ const TeacherMarksUpload = () => {
                 {message}
               </div>
             )}
+
+            
 
             {/* Bulk Actions */}
             {fields.length > 0 && (
@@ -395,6 +398,73 @@ const TeacherMarksUpload = () => {
                     </CardContent>
                   </Card>
                 )}
+
+                {/* Excel/CSV Upload moved to bottom, above submit */}
+                <Card className="bg-gray-50">
+                  <CardHeader>
+                    <CardTitle className="text-md">Upload from Excel/CSV</CardTitle>
+                    <CardDescription>
+                      Columns supported: studentId or roll, marksObtained, totalMarks
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="flex flex-col md:flex-row md:items-center md:space-x-4 space-y-3 md:space-y-0">
+                      <input
+                        type="file"
+                        accept=".xlsx,.xls,.csv"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0]
+                          if (!file) return
+                          try {
+                            const rows = await parseExcelOrCsv(file)
+                            const byId = Object.fromEntries(students.map(s => [String(s.id), s]))
+                            const byRoll = Object.fromEntries(students.map(s => [String(s.rollNo || s.rollNumber || ''), s]).filter(([k]) => !!k))
+                            const next = []
+                            for (const r of rows) {
+                              const sidRaw = r.studentid || r.student_id || r.id || ''
+                              const rollRaw = r.roll || r.rollno || r.roll_number || ''
+                              const marksObtained = Number(r.marksobtained ?? r.obtained ?? r.marks ?? '')
+                              const totalMarks = Number(r.totalmarks ?? r.total ?? 100)
+                              const match =
+                                (sidRaw && byId[String(sidRaw)]) ||
+                                (rollRaw && byRoll[String(rollRaw)])
+                              if (match) {
+                                next.push({
+                                  studentId: match.id,
+                                  studentName: match.name || match.user?.name || `Student ${match.id}`,
+                                  marksObtained: Number.isFinite(marksObtained) ? String(marksObtained) : '',
+                                  totalMarks: Number.isFinite(totalMarks) ? totalMarks : 100
+                                })
+                              }
+                            }
+                            if (next.length === 0) {
+                              setMessage('No matching students found in the uploaded file for the selected class.')
+                              return
+                            }
+                            setValue('marks', next)
+                            setMessage(`Loaded ${next.length} rows from file`)
+                          } catch (err) {
+                            console.error('Parse error:', err)
+                            setMessage('Failed to parse file. Please use the template.')
+                          }
+                        }}
+                        className="w-full md:w-auto"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() =>
+                          downloadTemplateCsv('marks_template.csv', ['studentId', 'marksObtained', 'totalMarks'], [
+                            { studentId: 'cuid_123', marksObtained: '78', totalMarks: '100' },
+                            { studentId: 'cuid_456', marksObtained: '65', totalMarks: '100' }
+                          ])
+                        }
+                      >
+                        Download Template
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
 
                 <Button
                   type="submit"

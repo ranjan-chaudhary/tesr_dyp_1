@@ -5,13 +5,26 @@ const prisma_1 = require("../db/prisma");
 // ✅ List Attendance
 const listAttendance = async (req, res) => {
     try {
-        const { date, teacherId, markedBy } = req.query;
+        const { date, teacherId, markedBy, studentId } = req.query;
         const filter = {};
         if (date) {
             const parsedDate = new Date(date);
             if (!isNaN(parsedDate.getTime())) {
                 filter.date = parsedDate;
             }
+        }
+        // If authenticated user is a STUDENT, force filter to their own records only
+        const authUser = req.user || {};
+        if (authUser?.role?.toUpperCase() === 'STUDENT' && authUser?.id) {
+            // Map User -> Student
+            const student = await prisma_1.prisma.student.findUnique({ where: { userId: String(authUser.id) } });
+            if (student) {
+                filter.studentId = student.id;
+            }
+        }
+        else if (studentId) {
+            // Optional: allow explicit studentId filter for non-students (e.g., teachers/admins)
+            filter.studentId = String(studentId);
         }
         // Filter by teacher/markedBy if provided
         if (teacherId || markedBy) {

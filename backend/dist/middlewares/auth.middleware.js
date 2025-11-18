@@ -22,7 +22,8 @@ const requireAuth = async (req, res, next) => {
         if (!user)
             return next((0, http_errors_1.default)(401, "User not found"));
         console.log('[requireAuth] User from database:', { id: user.id, email: user.email, role: user.role });
-        req.user = { id: user.id, email: user.email, role: user.role };
+        const effectiveRole = String(payload?.role || user.role || '').toUpperCase();
+        req.user = { id: user.id, email: user.email, role: effectiveRole };
         next();
     }
     catch (err) {

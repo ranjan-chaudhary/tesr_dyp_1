@@ -9,7 +9,8 @@ import { Label } from '../../components/ui/label'
 import { attendanceAPI, studentsAPI, teachersAPI } from '../../services/api'
 import { formatDate, calculateAttendancePercentage } from '../../utils/formatters'
 import socketService from '../../services/socket.service'
-import { UserCheck, Users, Calendar, TrendingUp, CheckCircle, XCircle, Filter, Search, Save, Edit, Eye, Trash2 } from 'lucide-react'
+import { UserCheck, Users, Calendar, TrendingUp, CheckCircle, XCircle, Filter, Search, Save, Edit, Eye, Trash2, FileSpreadsheet, X } from 'lucide-react'
+import { parseExcelOrCsv, downloadTemplateCsv } from '../../utils/excelParser'
 
 const AdminAttendance = () => {
   const user = useSelector(selectUser)
@@ -40,6 +41,8 @@ const AdminAttendance = () => {
   const [selectedTeachers, setSelectedTeachers] = useState([])
   const [teacherAttendanceHistory, setTeacherAttendanceHistory] = useState([])
   const [editingTeacherRecord, setEditingTeacherRecord] = useState(null)
+  const [teacherSearchQuery, setTeacherSearchQuery] = useState('')
+  const [teacherFilterDepartment, setTeacherFilterDepartment] = useState('all')
 
   const { register, handleSubmit, watch, setValue } = useForm({
     defaultValues: {
@@ -222,6 +225,35 @@ const AdminAttendance = () => {
       [teacherId]: status
     }))
   }
+
+  const handleMarkAllTeachersPresent = () => {
+    const allPresent = {}
+    selectedTeachers.forEach(teacher => {
+      allPresent[teacher.id] = 'present'
+    })
+    setTeacherAttendanceForm(allPresent)
+  }
+
+  const handleMarkAllTeachersAbsent = () => {
+    const allAbsent = {}
+    selectedTeachers.forEach(teacher => {
+      allAbsent[teacher.id] = 'absent'
+    })
+    setTeacherAttendanceForm(allAbsent)
+  }
+
+  // Filter teachers based on search and department
+  const filteredTeachersForSelection = Array.isArray(teachers) ? teachers.filter(teacher => {
+    const name = (teacher.user?.name || teacher.name || '').toLowerCase()
+    const department = (teacher.department || teacher.subject || '').toLowerCase()
+    const searchLower = teacherSearchQuery.toLowerCase()
+    
+    const matchesSearch = !searchLower || name.includes(searchLower) || department.includes(searchLower)
+    const matchesDepartment = teacherFilterDepartment === 'all' || 
+      (teacher.department || teacher.subject || '') === teacherFilterDepartment
+    
+    return matchesSearch && matchesDepartment
+  }) : []
 
   const handleMarkTeacherAttendance = async (data) => {
     if (selectedTeachers.length === 0) {
@@ -595,12 +627,12 @@ const AdminAttendance = () => {
         </Card>
       </div>
 
-      {/* Mark Attendance Section */}
+      {/* Mark Student Attendance Section */}
       <Card>
         <CardHeader>
           <div className="flex justify-between items-center">
             <div>
-              <CardTitle>Mark Attendance</CardTitle>
+              <CardTitle>Mark Student Attendance</CardTitle>
               <CardDescription>Record attendance for students</CardDescription>
             </div>
             <Button
@@ -621,7 +653,7 @@ const AdminAttendance = () => {
               className="flex items-center space-x-2"
             >
               <UserCheck className="w-4 h-4" />
-              <span>{markingAttendance ? 'Cancel' : 'Mark Attendance'}</span>
+              <span>{markingAttendance ? 'Cancel' : 'Mark Student Attendance'}</span>
             </Button>
           </div>
         </CardHeader>
@@ -772,6 +804,8 @@ const AdminAttendance = () => {
                 if (markingTeacherAttendance) {
                   setSelectedTeachers([])
                   setTeacherAttendanceForm({})
+                  setTeacherSearchQuery('')
+                  setTeacherFilterDepartment('all')
                 } else {
                   // Reset form and set default values when opening
                   setValue('teacherMarkedBy', user?.name || 'Admin')
@@ -790,25 +824,64 @@ const AdminAttendance = () => {
         {markingTeacherAttendance && (
           <CardContent>
             <form onSubmit={handleSubmit(handleMarkTeacherAttendance)} className="space-y-6">
+              {/* Statistics Cards */}
               {selectedTeachers.length > 0 && (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                   <Card>
-                    <CardHeader className="pb-2"><CardTitle className="text-sm">Total Teachers</CardTitle></CardHeader>
-                    <CardContent><div className="text-2xl font-bold">{selectedTeachers.length}</div></CardContent>
+                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                      <CardTitle className="text-sm font-medium">Total Teachers</CardTitle>
+                      <Users className="h-4 w-4 text-muted-foreground" />
+                    </CardHeader>
+                    <CardContent>
+                      <div className="text-2xl font-bold">{selectedTeachers.length}</div>
+                      <p className="text-xs text-muted-foreground">Selected</p>
+                    </CardContent>
                   </Card>
                   <Card>
-                    <CardHeader className="pb-2"><CardTitle className="text-sm">Present</CardTitle></CardHeader>
-                    <CardContent><div className="text-2xl font-bold text-green-600">{Object.values(teacherAttendanceForm).filter(s => s === 'present').length}</div></CardContent>
+                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                      <CardTitle className="text-sm font-medium">Present</CardTitle>
+                      <CheckCircle className="h-4 w-4 text-green-500" />
+                    </CardHeader>
+                    <CardContent>
+                      <div className="text-2xl font-bold text-green-600">
+                        {Object.values(teacherAttendanceForm).filter(s => s === 'present').length}
+                      </div>
+                      <p className="text-xs text-muted-foreground">Marked present</p>
+                    </CardContent>
                   </Card>
                   <Card>
-                    <CardHeader className="pb-2"><CardTitle className="text-sm">Absent</CardTitle></CardHeader>
-                    <CardContent><div className="text-2xl font-bold text-red-600">{Object.values(teacherAttendanceForm).filter(s => s === 'absent').length}</div></CardContent>
+                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                      <CardTitle className="text-sm font-medium">Absent</CardTitle>
+                      <XCircle className="h-4 w-4 text-red-500" />
+                    </CardHeader>
+                    <CardContent>
+                      <div className="text-2xl font-bold text-red-600">
+                        {Object.values(teacherAttendanceForm).filter(s => s === 'absent').length}
+                      </div>
+                      <p className="text-xs text-muted-foreground">Marked absent</p>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                      <CardTitle className="text-sm font-medium">Attendance %</CardTitle>
+                      <TrendingUp className="h-4 w-4 text-muted-foreground" />
+                    </CardHeader>
+                    <CardContent>
+                      <div className="text-2xl font-bold">
+                        {selectedTeachers.length > 0
+                          ? ((Object.values(teacherAttendanceForm).filter(s => s === 'present').length / selectedTeachers.length) * 100).toFixed(1)
+                          : 0}%
+                      </div>
+                      <p className="text-xs text-muted-foreground">Current rate</p>
+                    </CardContent>
                   </Card>
                 </div>
               )}
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+
+              {/* Form Fields */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
-                  <Label htmlFor="teacherDate">Date</Label>
+                  <Label htmlFor="teacherDate">Date <span className="text-red-500">*</span></Label>
                   <Input
                     {...register('teacherDate', { required: true })}
                     type="date"
@@ -837,73 +910,337 @@ const AdminAttendance = () => {
                     value={watchedValues.teacherMarkedBy || user?.name || 'Admin'}
                   />
                 </div>
-                <div className="flex items-end">
-                  <Button
-                    type="button"
-                    onClick={() => {
-                      setSelectedTeachers(teachers)
-                      setTeacherAttendanceForm({})
-                    }}
-                    variant="outline"
-                    className="w-full"
-                  >
-                    Select All Teachers
-                  </Button>
-                </div>
               </div>
 
-              {selectedTeachers.length > 0 && (
-                <div className="space-y-4">
-                  <h4 className="font-medium">Mark Attendance for {selectedTeachers.length} Teachers</h4>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {selectedTeachers.map(teacher => (
-                      <div key={teacher.id} className="flex items-center justify-between p-4 border rounded-lg">
-                        <div>
-                          <p className="font-medium">{teacher.user?.name || teacher.name}</p>
-                          <p className="text-sm text-gray-600">Subject: {teacher.subject || teacher.department || 'N/A'}</p>
+              {/* Teacher Selection Section */}
+              <div className="border-t pt-4">
+                <div className="flex items-center justify-between mb-4">
+                  <h4 className="font-semibold text-lg">Select Teachers</h4>
+                  <div className="flex items-center space-x-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setSelectedTeachers(filteredTeachersForSelection)
+                        setTeacherAttendanceForm({})
+                      }}
+                      disabled={filteredTeachersForSelection.length === 0}
+                    >
+                      Select All ({filteredTeachersForSelection.length})
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setSelectedTeachers([])
+                        setTeacherAttendanceForm({})
+                      }}
+                      disabled={selectedTeachers.length === 0}
+                    >
+                      Clear Selection
+                    </Button>
+                  </div>
+                </div>
+
+                {/* Search and Filter */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                  <div>
+                    <Label htmlFor="teacherSearch">Search Teachers</Label>
+                    <div className="relative mt-1">
+                      <Search className="absolute left-2 top-2.5 h-4 w-4 text-gray-400" />
+                      <Input
+                        id="teacherSearch"
+                        type="text"
+                        placeholder="Search by name or department"
+                        value={teacherSearchQuery}
+                        onChange={(e) => setTeacherSearchQuery(e.target.value)}
+                        className="pl-8"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <Label htmlFor="teacherDepartment">Filter by Department</Label>
+                    <select
+                      id="teacherDepartment"
+                      value={teacherFilterDepartment}
+                      onChange={(e) => setTeacherFilterDepartment(e.target.value)}
+                      className="w-full p-2 border border-gray-300 rounded-md mt-1"
+                    >
+                      <option value="all">All Departments</option>
+                      {[...new Set(Array.isArray(teachers) ? teachers.map(t => t.department || t.subject).filter(Boolean) : [])].map(dept => (
+                        <option key={dept} value={dept}>{dept}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Available Teachers List */}
+                {filteredTeachersForSelection.length > 0 ? (
+                  <div className="space-y-2 max-h-64 overflow-y-auto border rounded-lg p-3 bg-gray-50">
+                    {filteredTeachersForSelection.map(teacher => {
+                      const isSelected = selectedTeachers.some(t => t.id === teacher.id)
+                      return (
+                        <div
+                          key={teacher.id}
+                          className={`flex items-center justify-between p-3 rounded-lg cursor-pointer transition-colors ${
+                            isSelected ? 'bg-blue-50 border border-blue-200' : 'bg-white border border-gray-200 hover:bg-gray-50'
+                          }`}
+                          onClick={() => {
+                            if (isSelected) {
+                              setSelectedTeachers(selectedTeachers.filter(t => t.id !== teacher.id))
+                              const newForm = { ...teacherAttendanceForm }
+                              delete newForm[teacher.id]
+                              setTeacherAttendanceForm(newForm)
+                            } else {
+                              setSelectedTeachers([...selectedTeachers, teacher])
+                            }
+                          }}
+                        >
+                          <div className="flex items-center space-x-3">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => {}}
+                              className="w-4 h-4 text-blue-600 rounded"
+                            />
+                            <div>
+                              <p className="font-medium">{teacher.user?.name || teacher.name}</p>
+                              <p className="text-sm text-gray-600">
+                                {teacher.department || teacher.subject || 'N/A'} 
+                                {teacher.user?.email && ` • ${teacher.user.email}`}
+                              </p>
+                            </div>
+                          </div>
                         </div>
-                        <div className="flex space-x-2">
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <div className="text-center py-8 border rounded-lg bg-gray-50">
+                    <Users className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+                    <p className="text-gray-500">No teachers found matching your criteria</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Mark Attendance Section */}
+              {selectedTeachers.length > 0 && (
+                <div className="border-t pt-4 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-semibold text-lg">Mark Attendance for {selectedTeachers.length} Teachers</h4>
+                    <div className="flex items-center space-x-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleMarkAllTeachersPresent}
+                        className="flex items-center space-x-2 bg-green-50 hover:bg-green-100 text-green-700 border-green-300"
+                      >
+                        <CheckCircle className="w-4 h-4" />
+                        <span>Mark All Present</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleMarkAllTeachersAbsent}
+                        className="flex items-center space-x-2 bg-red-50 hover:bg-red-100 text-red-700 border-red-300"
+                      >
+                        <XCircle className="w-4 h-4" />
+                        <span>Mark All Absent</span>
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Excel/CSV Upload Section */}
+                  <Card className="bg-gray-50">
+                    <CardHeader>
+                      <CardTitle className="text-md">Upload from Excel/CSV</CardTitle>
+                      <CardDescription>
+                        Columns supported: teacherId or name, present (true/false or 1/0 or present/absent)
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="flex flex-col md:flex-row md:items-center md:space-x-4 space-y-3 md:space-y-0">
+                        <input
+                          type="file"
+                          accept=".xlsx,.xls,.csv"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0]
+                            if (!file) return
+                            try {
+                              const rows = await parseExcelOrCsv(file)
+                              const byId = Object.fromEntries(selectedTeachers.map(t => [String(t.id), t]))
+                              const byName = Object.fromEntries(selectedTeachers.map(t => [String(t.user?.name || t.name || '').toLowerCase(), t]).filter(([k]) => !!k))
+                              const nextAttendance = {}
+                              let loadedCount = 0
+                              
+                              for (const r of rows) {
+                                const tidRaw = r.teacherid || r.teacher_id || r.id || ''
+                                const nameRaw = (r.name || r.teachername || '').toLowerCase()
+                                const presentRaw = r.present || r.status || ''
+                                
+                                // Parse present status
+                                let isPresent = true
+                                if (presentRaw !== '') {
+                                  const presentStr = String(presentRaw).toLowerCase().trim()
+                                  isPresent = presentStr === 'true' || 
+                                            presentStr === '1' || 
+                                            presentStr === 'yes' || 
+                                            presentStr === 'present' ||
+                                            presentStr === 'p'
+                                }
+                                
+                                const match = (tidRaw && byId[String(tidRaw)]) ||
+                                            (nameRaw && byName[nameRaw])
+                                
+                                if (match) {
+                                  nextAttendance[match.id] = isPresent ? 'present' : 'absent'
+                                  loadedCount++
+                                }
+                              }
+                              
+                              if (loadedCount === 0) {
+                                setMessage('No matching teachers found in the uploaded file.')
+                                return
+                              }
+                              
+                              setTeacherAttendanceForm(prev => ({
+                                ...prev,
+                                ...nextAttendance
+                              }))
+                              setMessage(`Loaded attendance for ${loadedCount} teachers from file`)
+                            } catch (err) {
+                              console.error('Parse error:', err)
+                              setMessage('Failed to parse file. Please use the template.')
+                            }
+                          }}
+                          className="w-full md:w-auto"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => {
+                            const sampleRows = selectedTeachers.slice(0, 3).map(t => ({
+                              teacherId: t.id,
+                              name: t.user?.name || t.name || '',
+                              present: 'true'
+                            }))
+                            
+                            if (sampleRows.length === 0) {
+                              sampleRows.push(
+                                { teacherId: 'teacher_id_1', name: 'Teacher Name', present: 'true' },
+                                { teacherId: 'teacher_id_2', name: 'Another Teacher', present: 'false' }
+                              )
+                            }
+                            
+                            downloadTemplateCsv('teacher_attendance_template.csv', ['teacherId', 'name', 'present'], sampleRows)
+                          }}
+                        >
+                          <FileSpreadsheet className="w-4 h-4 mr-2" />
+                          Download Template
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  {/* Teacher List with Attendance Buttons */}
+                  <div className="space-y-3 max-h-96 overflow-y-auto">
+                    {selectedTeachers.map(teacher => (
+                      <div key={teacher.id} className="flex items-center justify-between p-4 bg-white border rounded-lg shadow-sm hover:shadow-md transition-shadow">
+                        <div className="flex items-center space-x-4">
+                          <div className="w-12 h-12 bg-purple-100 rounded-full flex items-center justify-center">
+                            <span className="font-medium text-purple-600 text-lg">
+                              {(teacher.user?.name || teacher.name || 'T').split(' ').map(n => n[0] || '').join('').substring(0, 2)}
+                            </span>
+                          </div>
+                          <div>
+                            <p className="font-semibold text-gray-900 text-lg">{teacher.user?.name || teacher.name}</p>
+                            <p className="text-sm text-gray-600">
+                              {teacher.department || teacher.subject || 'N/A'}
+                              {teacher.user?.email && ` • ${teacher.user.email}`}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex space-x-3">
                           <Button
                             type="button"
-                            size="sm"
                             onClick={() => handleTeacherAttendanceChange(teacher.id, 'present')}
-                            className={teacherAttendanceForm[teacher.id] === 'present' ? 'bg-green-500 hover:bg-green-600 text-white' : ''}
+                            className={`px-6 py-2 rounded-lg font-medium transition-all flex items-center space-x-2 ${
+                              teacherAttendanceForm[teacher.id] === 'present'
+                                ? 'bg-green-500 hover:bg-green-600 text-white shadow-md'
+                                : 'bg-gray-100 hover:bg-green-100 text-gray-700 border border-gray-300'
+                            }`}
+                            disabled={saving}
                           >
-                            Present
+                            <CheckCircle className="w-4 h-4" />
+                            <span>Present</span>
                           </Button>
                           <Button
                             type="button"
-                            size="sm"
-                            variant={teacherAttendanceForm[teacher.id] === 'present' ? 'outline' : 'default'}
                             onClick={() => handleTeacherAttendanceChange(teacher.id, 'absent')}
-                            className={teacherAttendanceForm[teacher.id] === 'absent' ? 'bg-red-500 hover:bg-red-600 text-white' : ''}
+                            className={`px-6 py-2 rounded-lg font-medium transition-all flex items-center space-x-2 ${
+                              teacherAttendanceForm[teacher.id] === 'absent'
+                                ? 'bg-red-500 hover:bg-red-600 text-white shadow-md'
+                                : 'bg-gray-100 hover:bg-red-100 text-gray-700 border border-gray-300'
+                            }`}
+                            disabled={saving}
                           >
-                            Absent
+                            <XCircle className="w-4 h-4" />
+                            <span>Absent</span>
                           </Button>
                         </div>
                       </div>
                     ))}
                   </div>
                   
-                  <div className="flex justify-between items-center pt-4">
-                    <div className="text-sm text-gray-600">
-                      Present: {Object.values(teacherAttendanceForm).filter(status => status === 'present').length} | 
-                      Absent: {Object.values(teacherAttendanceForm).filter(status => status === 'absent').length}
+                  {/* Summary and Submit */}
+                  <div className="border-t pt-4">
+                    <div className="bg-gray-50 p-4 rounded-lg mb-4">
+                      <div className="flex justify-between items-center text-sm">
+                        <span className="font-medium text-gray-700">Attendance Summary:</span>
+                        <div className="flex space-x-4">
+                          <span className="text-green-600 font-medium">
+                            ✓ Present: {Object.values(teacherAttendanceForm).filter(status => status === 'present').length}
+                          </span>
+                          <span className="text-red-600 font-medium">
+                            ✗ Absent: {Object.values(teacherAttendanceForm).filter(status => status === 'absent').length}
+                          </span>
+                          <span className="text-gray-600 font-medium">
+                            Total: {selectedTeachers.length}
+                          </span>
+                        </div>
+                      </div>
                     </div>
                     <Button
                       type="submit"
                       disabled={saving || Object.keys(teacherAttendanceForm).length === 0}
-                      className="flex items-center space-x-2"
+                      className="w-full h-12 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-lg flex items-center justify-center space-x-2 rounded-lg"
                     >
-                      <Save className="w-4 h-4" />
-                      <span>{saving ? 'Saving...' : 'Save Teacher Attendance'}</span>
+                      {saving ? (
+                        <>
+                          <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                          <span>Saving Attendance...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Save className="w-5 h-5" />
+                          <span>Save Teacher Attendance</span>
+                        </>
+                      )}
                     </Button>
                   </div>
                 </div>
               )}
 
               {message && (
-                <div className={`p-3 rounded-md ${message.includes('Error') ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'}`}>
+                <div className={`p-3 rounded-md ${
+                  message.includes('Error') 
+                    ? 'bg-red-50 text-red-700 border border-red-200' 
+                    : 'bg-green-50 text-green-700 border border-green-200'
+                }`}>
                   {message}
                 </div>
               )}
@@ -930,80 +1267,31 @@ const AdminAttendance = () => {
         </Button>
       </div>
 
-      {/* Filters */}
+      {/* Filters - Simplified UX */}
       <Card>
         <CardHeader>
-          <CardTitle>Filter Attendance</CardTitle>
-          <CardDescription>Filter attendance records by various criteria</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+          <div className="flex items-center justify-between">
             <div>
-              <label className="block text-sm font-medium mb-2">Class</label>
-              <select
-                value={selectedClass}
-                onChange={(e) => setSelectedClass(e.target.value)}
-                className="w-full p-2 border border-gray-300 rounded-md"
-              >
-                <option value="all">All Classes</option>
-                {classes.map(cls => (
-                  <option key={cls} value={cls}>{cls}</option>
-                ))}
-              </select>
+              <CardTitle className="flex items-center gap-2">
+                <Filter className="h-5 w-5" />
+                Filter Attendance
+              </CardTitle>
+              <CardDescription>
+                {(() => {
+                  const activeFilters = [
+                    selectedClass !== 'all' && 'Class',
+                    selectedStudent !== 'all' && 'Student',
+                    selectedTeacher !== 'all' && 'Teacher',
+                    selectedDate && 'Date',
+                    searchQuery && 'Search'
+                  ].filter(Boolean)
+                  return activeFilters.length > 0 
+                    ? `${activeFilters.length} filter${activeFilters.length > 1 ? 's' : ''} active • ${filteredAttendance.length} record${filteredAttendance.length !== 1 ? 's' : ''} found`
+                    : `Showing all ${filteredAttendance.length} attendance record${filteredAttendance.length !== 1 ? 's' : ''}`
+                })()}
+              </CardDescription>
             </div>
-            <div>
-              <label className="block text-sm font-medium mb-2">Student</label>
-              <select
-                value={selectedStudent}
-                onChange={(e) => setSelectedStudent(e.target.value)}
-                className="w-full p-2 border border-gray-300 rounded-md"
-              >
-                <option value="all">All Students</option>
-                {Array.isArray(students) && students.map(student => (
-                  <option key={student.id} value={student.id}>
-                    {student.user?.name || student.name} ({student.rollNo || 'N/A'})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-2">Teacher</label>
-              <select
-                value={selectedTeacher}
-                onChange={(e) => setSelectedTeacher(e.target.value)}
-                className="w-full p-2 border border-gray-300 rounded-md"
-              >
-                <option value="all">All Teachers</option>
-                {Array.isArray(teachers) && teachers.map(teacher => (
-                  <option key={teacher.id} value={teacher.id}>
-                    {teacher.user?.name || teacher.name || `Teacher ${teacher.id.substring(0,8)}`}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-2">Date</label>
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="w-full p-2 border border-gray-300 rounded-md"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-2">Search</label>
-              <div className="relative">
-                <Search className="absolute left-2 top-2.5 h-4 w-4 text-gray-400" />
-                <Input
-                  type="text"
-                  placeholder="Search by name or roll no"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-8"
-                />
-              </div>
-            </div>
-            <div className="flex items-end">
+            {((selectedClass !== 'all') || (selectedStudent !== 'all') || (selectedTeacher !== 'all') || selectedDate || searchQuery) && (
               <Button
                 onClick={() => {
                   setSelectedClass('all')
@@ -1013,10 +1301,176 @@ const AdminAttendance = () => {
                   setSearchQuery('')
                 }}
                 variant="outline"
-                className="w-full"
+                size="sm"
+                className="flex items-center gap-2"
               >
-                Clear Filters
+                <X className="h-4 w-4" />
+                Clear All
               </Button>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent>
+          {/* Primary Search - Most Important */}
+          <div className="mb-4">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-5 w-5" />
+              <Input
+                type="text"
+                placeholder="Search by student name or roll number..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="pl-10 h-11 text-base"
+              />
+            </div>
+          </div>
+
+          {/* Active Filter Badges */}
+          {(selectedClass !== 'all' || selectedStudent !== 'all' || selectedTeacher !== 'all' || selectedDate || searchQuery) && (
+            <div className="flex flex-wrap gap-2 mb-4">
+              {selectedClass !== 'all' && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-100 text-blue-800 text-sm font-medium rounded-full">
+                  Class: {selectedClass}
+                  <button
+                    onClick={() => {
+                      setSelectedClass('all')
+                      setSelectedStudent('all')
+                    }}
+                    className="hover:bg-blue-200 rounded-full p-0.5"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              )}
+              {selectedStudent !== 'all' && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-green-100 text-green-800 text-sm font-medium rounded-full">
+                  Student: {students.find(s => s.id === selectedStudent)?.user?.name || students.find(s => s.id === selectedStudent)?.name || 'Selected'}
+                  <button
+                    onClick={() => setSelectedStudent('all')}
+                    className="hover:bg-green-200 rounded-full p-0.5"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              )}
+              {selectedTeacher !== 'all' && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-purple-100 text-purple-800 text-sm font-medium rounded-full">
+                  Teacher: {teachers.find(t => t.id === selectedTeacher)?.user?.name || teachers.find(t => t.id === selectedTeacher)?.name || 'Selected'}
+                  <button
+                    onClick={() => setSelectedTeacher('all')}
+                    className="hover:bg-purple-200 rounded-full p-0.5"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              )}
+              {selectedDate && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-orange-100 text-orange-800 text-sm font-medium rounded-full">
+                  Date: {new Date(selectedDate).toLocaleDateString()}
+                  <button
+                    onClick={() => setSelectedDate('')}
+                    className="hover:bg-orange-200 rounded-full p-0.5"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              )}
+              {searchQuery && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 text-gray-800 text-sm font-medium rounded-full">
+                  Search: "{searchQuery}"
+                  <button
+                    onClick={() => setSearchQuery('')}
+                    className="hover:bg-gray-200 rounded-full p-0.5"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Secondary Filters - Grouped */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* Class Filter */}
+            <div>
+              <Label htmlFor="filter-class" className="text-sm font-medium mb-1.5 block">
+                Class
+              </Label>
+              <select
+                id="filter-class"
+                value={selectedClass}
+                onChange={(e) => {
+                  setSelectedClass(e.target.value)
+                  setSelectedStudent('all') // Reset student when class changes
+                }}
+                className="w-full p-2.5 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              >
+                <option value="all">All Classes</option>
+                {classes.map(cls => (
+                  <option key={cls} value={cls}>Class {cls}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Date Filter */}
+            <div>
+              <Label htmlFor="filter-date" className="text-sm font-medium mb-1.5 block">
+                Date
+              </Label>
+              <div className="relative">
+                <Calendar className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4 pointer-events-none" />
+                <input
+                  id="filter-date"
+                  type="date"
+                  value={selectedDate}
+                  onChange={(e) => setSelectedDate(e.target.value)}
+                  className="w-full p-2.5 pl-10 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                />
+              </div>
+            </div>
+
+            {/* Student Filter - Only show if class is selected */}
+            {selectedClass !== 'all' && (
+              <div>
+                <Label htmlFor="filter-student" className="text-sm font-medium mb-1.5 block">
+                  Student
+                </Label>
+              <select
+                  id="filter-student"
+                value={selectedStudent}
+                onChange={(e) => setSelectedStudent(e.target.value)}
+                  className="w-full p-2.5 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              >
+                <option value="all">All Students</option>
+                  {Array.isArray(students) && students
+                    .filter(s => s.grade === selectedClass || s.class === selectedClass)
+                    .map(student => (
+                  <option key={student.id} value={student.id}>
+                    {student.user?.name || student.name} ({student.rollNo || 'N/A'})
+                  </option>
+                ))}
+              </select>
+            </div>
+            )}
+
+            {/* Teacher Filter */}
+            <div>
+              <Label htmlFor="filter-teacher" className="text-sm font-medium mb-1.5 block">
+                Marked By
+              </Label>
+              <select
+                id="filter-teacher"
+                value={selectedTeacher}
+                onChange={(e) => setSelectedTeacher(e.target.value)}
+                className="w-full p-2.5 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              >
+                <option value="all">All Teachers</option>
+                {Array.isArray(teachers) && teachers.map(teacher => (
+                  <option key={teacher.id} value={teacher.id}>
+                    {teacher.user?.name || teacher.name || `Teacher ${teacher.id.substring(0,8)}`}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
         </CardContent>

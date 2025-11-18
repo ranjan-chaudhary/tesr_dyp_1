@@ -1,3 +1,7 @@
+// ----------------------------------
+// Prisma Generator & Datasource
+// ----------------------------------
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -6,6 +10,10 @@ datasource db {
   provider = "sqlite"
   url      = "file:./dev.db"
 }
+
+// ----------------------------------
+// USER MODEL
+// ----------------------------------
 
 model User {
   id           String         @id @default(cuid())
@@ -16,6 +24,7 @@ model User {
   role         String         @default("STUDENT")
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @default(now()) @updatedAt
+
   RefreshToken RefreshToken[]
   student      Student?
   teacher      Teacher?
@@ -23,61 +32,87 @@ model User {
   events       Event[]
   notices      Notice[]
 
+  timetableUploads  TimetableFileUpload[] @relation("UserTimetableUploads")
+  createdTimetables TimetableManual[]     @relation("UserCreatedTimetables")
+
   @@index([role])
 }
 
+// ----------------------------------
+// STUDENT MODEL
+// ----------------------------------
+
 model Student {
-  id             String           @id @default(cuid())
-  userId         String           @unique
+  id             String   @id @default(cuid())
+  userId         String   @unique
+
   name           String?
   rollNo         String?
   grade          String?
-  classId        String? // Reference to Class
-  subject        String? // Keep for backward compatibility
-  subjects       Json? // Array of subjects: ["Math", "Physics", "Chemistry"]
+  section        String?
+  sectionId      String?   // relation to Section.id
+  classId        String?   // relation to Class.id
+  subject        String?
+  subjects       Json?
   gender         String?
   phone          String?
   address        String?
   parentName     String?
   parentPhone    String?
   dateOfBirth    DateTime?
-  createdAt      DateTime         @default(now())
+  createdAt      DateTime  @default(now())
+
   Attendance     Attendance[]
   Mark           Mark[]
-  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  class          Class?           @relation(fields: [classId], references: [id], onDelete: SetNull)
   submissions    QuizSubmission[]
   feeAllocations FeeAllocation[]
   feePayments    FeePayment[]
   FeeAlert       FeeAlert[]
 
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  class         Class?   @relation(fields: [classId], references: [id], onDelete: SetNull)
+  sectionEntity Section? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+
   @@index([userId])
   @@index([subject])
   @@index([classId])
+  @@index([sectionId])
 }
 
+// ----------------------------------
+// TEACHER MODEL
+// ----------------------------------
+
 model Teacher {
-  id             String          @id @default(cuid())
-  userId         String          @unique
-  name           String?
-  department     String? // Keep for backward compatibility
-  subjects       Json? // Array of subjects: ["Math", "Physics", "Chemistry"]
-  classes        Json? // Array of classes: ["10A", "10B", "11A"] - Keep for backward compatibility
-  gender         String?
-  phone          String?
-  address        String?
-  qualification  String?
-  experience     Int?
-  createdAt      DateTime        @default(now())
-  Exam           Exam[]
-  Note           Note[]
-  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  studyMaterials StudyMaterial[]
-  quizzes        Quiz[]
-  classTeachers  ClassTeacher[]
+  id            String   @id @default(cuid())
+  userId        String   @unique
+
+  name          String?
+  department    String?
+  subjects      Json?
+  classes       Json?
+  gender        String?
+  phone         String?
+  address       String?
+  qualification String?
+  experience    Int?
+  createdAt     DateTime @default(now())
+
+  Exam             Exam[]
+  Note             Note[]
+  studyMaterials   StudyMaterial[]
+  quizzes          Quiz[]
+  classTeachers    ClassTeacher[]
+  timetableEntries TimetableManualEntry[] @relation("TeacherTimetableEntries")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
+
+// ----------------------------------
+// ATTENDANCE MODEL
+// ----------------------------------
 
 model Attendance {
   id        String   @id @default(cuid())
@@ -86,11 +121,16 @@ model Attendance {
   present   Boolean
   markedBy  String?
   createdAt DateTime @default(now())
-  Student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  Student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
   @@unique([studentId, date])
   @@index([studentId, date])
 }
+
+// ----------------------------------
+// EXAM MODEL
+// ----------------------------------
 
 model Exam {
   id          String     @id @default(cuid())
@@ -103,28 +143,38 @@ model Exam {
   endAt       DateTime?
   durationMin Int?
   isPublished Boolean    @default(false)
-  Teacher     Teacher?   @relation(fields: [createdById], references: [id])
-  Mark        Mark[]
-  Question    Question[]
+
+  Teacher  Teacher?  @relation(fields: [createdById], references: [id])
+  Mark     Mark[]
+  Question Question[]
 
   @@index([createdById])
 }
 
+// ----------------------------------
+// MARK MODEL
+// ----------------------------------
+
 model Mark {
-  id            String    @id @default(cuid())
+  id            String   @id @default(cuid())
   studentId     String
   examId        String
   totalMarks    Int?
   obtainedMarks Int?
   gradedBy      String?
   gradedAt      DateTime?
-  createdAt     DateTime  @default(now())
-  Exam          Exam      @relation(fields: [examId], references: [id], onDelete: Cascade)
-  Student       Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+
+  Exam    Exam    @relation(fields: [examId], references: [id], onDelete: Cascade)
+  Student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
   @@index([examId])
   @@index([studentId])
 }
+
+// ----------------------------------
+// NOTE MODEL
+// ----------------------------------
 
 model Note {
   id         String   @id @default(cuid())
@@ -135,10 +185,15 @@ model Note {
   size       Int
   uploaderId String?
   createdAt  DateTime @default(now())
-  Teacher    Teacher? @relation(fields: [uploaderId], references: [id])
+
+  Teacher Teacher? @relation(fields: [uploaderId], references: [id])
 
   @@index([uploaderId])
 }
+
+// ----------------------------------
+// QUESTION MODEL
+// ----------------------------------
 
 model Question {
   id            String   @id @default(cuid())
@@ -149,10 +204,15 @@ model Question {
   correctAnswer String?
   marks         Int?
   createdAt     DateTime @default(now())
-  Exam          Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+
+  Exam Exam @relation(fields: [examId], references: [id], onDelete: Cascade)
 
   @@index([examId])
 }
+
+// ----------------------------------
+// REFRESH TOKEN MODEL
+// ----------------------------------
 
 model RefreshToken {
   id        String   @id @default(cuid())
@@ -161,10 +221,15 @@ model RefreshToken {
   expiresAt DateTime
   revoked   Boolean  @default(false)
   createdAt DateTime @default(now())
-  User      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  User User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, expiresAt])
 }
+
+// ----------------------------------
+// AUDIT LOG MODEL
+// ----------------------------------
 
 model AuditLog {
   id         String   @id @default(cuid())
@@ -181,6 +246,10 @@ model AuditLog {
   @@index([userId, createdAt])
 }
 
+// ----------------------------------
+// STUDY MATERIAL MODEL
+// ----------------------------------
+
 model StudyMaterial {
   id          String   @id @default(cuid())
   title       String
@@ -192,11 +261,15 @@ model StudyMaterial {
   teacherId   String
   createdAt   DateTime @default(now())
 
-  teacher Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
-  quizzes Quiz[]
+  teacher  Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  quizzes  Quiz[]
 
   @@map("study_materials")
 }
+
+// ----------------------------------
+// QUIZ MODEL
+// ----------------------------------
 
 model Quiz {
   id                String     @id @default(cuid())
@@ -209,18 +282,22 @@ model Quiz {
   questions         Json
   status            QuizStatus @default(generated)
   teacherId         String
-  materialId        String? // optional
+  materialId        String?
   createdAt         DateTime   @default(now())
   publishedAt       DateTime?
-  startDateTime     DateTime? // ADDED: schedule start
-  endDateTime       DateTime? // ADDED: schedule end
+  startDateTime     DateTime?
+  endDateTime       DateTime?
 
-  teacher     Teacher          @relation(fields: [teacherId], references: [id], onDelete: Cascade)
-  material    StudyMaterial?   @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  teacher     Teacher        @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  material    StudyMaterial? @relation(fields: [materialId], references: [id], onDelete: Cascade)
   submissions QuizSubmission[]
 
   @@map("quizzes")
 }
+
+// ----------------------------------
+// QUIZ SUBMISSION MODEL
+// ----------------------------------
 
 model QuizSubmission {
   id          String   @id @default(cuid())
@@ -238,6 +315,10 @@ model QuizSubmission {
   @@map("quiz_submissions")
 }
 
+// ----------------------------------
+// ENUMS
+// ----------------------------------
+
 enum UserRole {
   ADMIN
   TEACHER
@@ -250,13 +331,17 @@ enum QuizStatus {
   archived
 }
 
+// ----------------------------------
+// FEE MODELS
+// ----------------------------------
+
 model Fee {
   id           String          @id @default(cuid())
   title        String
   description  String?
   academicYear String
   totalAmount  Float
-  breakdown    Json? // Store fee breakdown as JSON
+  breakdown    Json?
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @default(now()) @updatedAt
   allocations  FeeAllocation[]
@@ -271,7 +356,7 @@ model FeeAllocation {
   totalAmount  Float
   dueDate      DateTime
   installments Int      @default(1)
-  status       String   @default("active") // active, completed, cancelled
+  status       String   @default("active")
   notes        String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @default(now()) @updatedAt
@@ -291,9 +376,9 @@ model FeePayment {
   allocationId  String
   amount        Float
   paymentDate   DateTime @default(now())
-  paymentMethod String? // cash, card, bank_transfer, online
+  paymentMethod String?
   transactionId String?
-  status        String   @default("completed") // pending, completed, failed
+  status        String   @default("completed")
   notes         String?
   createdAt     DateTime @default(now())
 
@@ -308,7 +393,7 @@ model FeeAlert {
   id            String    @id @default(cuid())
   studentId     String
   allocationId  String
-  alertType     String // upcoming_due_date, overdue, payment_reminder
+  alertType     String
   message       String
   dueDate       DateTime
   amount        Float
@@ -324,21 +409,29 @@ model FeeAlert {
   @@index([dueDate])
 }
 
-model Class {
-  id           String   @id @default(cuid())
-  name         String   @unique // e.g., "10A", "10B", "11A"
-  grade        String? // e.g., "10", "11", "12"
-  section      String? // e.g., "A", "B", "C"
-  academicYear String? // e.g., "2024-2025"
-  description  String?
-  capacity     Int? // Maximum number of students
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @default(now()) @updatedAt
+// ----------------------------------
+// CLASS, SECTION, SUBJECT
+// ----------------------------------
 
-  students      Student[]
-  classTeachers ClassTeacher[]
-  events        Event[]
-  notices       Notice[]
+model Class {
+  id           String    @id @default(cuid())
+  name         String    @unique
+  grade        String?
+  section      String?
+  academicYear String?
+  description  String?
+  capacity     Int?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @default(now()) @updatedAt
+
+  students       Student[]
+  classTeachers  ClassTeacher[]
+  sections       Section[]
+  subjects       Subject[]
+  timetableFiles TimetableFileUpload[]
+  timetables     TimetableManual[]
+  events         Event[]
+  notices        Notice[]
 
   @@index([name])
   @@index([grade])
@@ -348,25 +441,156 @@ model ClassTeacher {
   id             String   @id @default(cuid())
   classId        String
   teacherId      String
-  subject        String // e.g., "Math", "Physics", "Chemistry"
-  startTime      String? // e.g., "09:00", "10:30"
-  endTime        String? // e.g., "10:00", "11:30"
-  dayOfWeek      String? // e.g., "Monday", "Tuesday", or "1", "2" (1=Monday, 7=Sunday)
-  days           Json? // Array of days: ["Monday", "Wednesday", "Friday"] for multiple days
-  isClassTeacher Boolean  @default(false) // Main class teacher (homeroom teacher)
+  subject        String
+  subjectId      String?
+  sectionId      String?
+  startTime      String?
+  endTime        String?
+  dayOfWeek      String?
+  days           Json?
+  isClassTeacher Boolean  @default(false)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @default(now()) @updatedAt
 
-  class   Class   @relation(fields: [classId], references: [id], onDelete: Cascade)
-  teacher Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  class         Class        @relation(fields: [classId], references: [id], onDelete: Cascade)
+  teacher       Teacher      @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  subjectEntity Subject?     @relation("ClassTeacherSubject", fields: [subjectId], references: [id], onDelete: SetNull)
+  section       Section?     @relation("ClassTeacherSection", fields: [sectionId], references: [id], onDelete: SetNull)
 
   @@unique([classId, teacherId, subject, dayOfWeek, startTime])
   @@index([classId])
   @@index([teacherId])
   @@index([subject])
+  @@index([sectionId])
+  @@index([subjectId])
 }
 
-// Events created by Admin to be visible in portals and calendars
+model Section {
+  id           String   @id @default(cuid())
+  name         String
+  classId      String
+  academicYear String?
+  description  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  class         Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
+  students      Student[]
+  classTeachers ClassTeacher[] @relation("ClassTeacherSection")
+  subjects      Subject[]
+  timetableFiles TimetableFileUpload[]
+  timetables    TimetableManual[]
+
+  @@unique([classId, name])
+  @@index([name])
+  @@index([classId])
+}
+
+model Subject {
+  id           String   @id @default(cuid())
+  name         String
+  code         String?
+  description  String?
+  color        String?
+  classId      String?
+  sectionId    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  class            Class?           @relation(fields: [classId], references: [id], onDelete: SetNull)
+  section          Section?         @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  classTeachers    ClassTeacher[]   @relation("ClassTeacherSubject")
+  timetableEntries TimetableManualEntry[]
+
+  @@unique([name, classId, sectionId])
+  @@index([code])
+  @@index([classId])
+  @@index([sectionId])
+}
+
+// ----------------------------------
+// TIMETABLE FILE UPLOAD + MANUAL
+// ----------------------------------
+
+model TimetableFileUpload {
+  id           String   @id @default(cuid())
+  classId      String
+  sectionId    String?
+  uploaderId   String?
+  title        String
+  academicYear String?
+  weekOf       DateTime?
+  fileName     String
+  originalName String
+  fileType     String
+  filePath     String
+  fileSize     Int
+  visibility   String   @default("CLASS")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  class    Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
+  section  Section? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  uploader User?    @relation("UserTimetableUploads", fields: [uploaderId], references: [id], onDelete: SetNull)
+
+  @@index([classId])
+  @@index([sectionId])
+  @@index([uploaderId])
+}
+
+model TimetableManual {
+  id           String   @id @default(cuid())
+  classId      String
+  sectionId    String?
+  academicYear String?
+  weekType     String?
+  status       String   @default("draft")
+  createdById  String?
+  publishedAt  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  class      Class     @relation(fields: [classId], references: [id], onDelete: Cascade)
+  section    Section?  @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  createdBy  User?     @relation("UserCreatedTimetables", fields: [createdById], references: [id], onDelete: SetNull)
+  entries    TimetableManualEntry[]
+
+  @@unique([classId, sectionId, academicYear])
+  @@index([classId])
+  @@index([sectionId])
+  @@index([academicYear])
+}
+
+model TimetableManualEntry {
+  id           String   @id @default(cuid())
+  timetableId  String
+  dayOfWeek    String
+  periodNumber Int
+  startTime    String
+  endTime      String
+  subjectId    String?
+  subjectName  String?
+  teacherId    String?
+  teacherName  String?
+  room         String?
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  timetable TimetableManual @relation(fields: [timetableId], references: [id], onDelete: Cascade)
+  subject   Subject?        @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  teacher   Teacher?        @relation("TeacherTimetableEntries", fields: [teacherId], references: [id], onDelete: SetNull)
+
+  @@index([timetableId])
+  @@index([dayOfWeek])
+  @@index([teacherId])
+  @@index([subjectId])
+}
+
+// ----------------------------------
+// EVENTS & NOTICES
+// ----------------------------------
+
 model Event {
   id          String   @id @default(cuid())
   title       String
@@ -375,34 +599,33 @@ model Event {
   startTime   String?
   endTime     String?
   location    String?
-  audience    String   @default("ALL") // ALL or CLASS
+  audience    String   @default("ALL")
   classId     String?
   createdById String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @default(now()) @updatedAt
 
-  class   Class?  @relation(fields: [classId], references: [id], onDelete: SetNull)
-  creator User?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  class   Class? @relation(fields: [classId], references: [id], onDelete: SetNull)
+  creator User?  @relation(fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([audience])
   @@index([classId])
   @@index([date])
 }
 
-// Notices created by Admin to be visible in portals and calendars
 model Notice {
   id          String   @id @default(cuid())
   title       String
   content     String
   date        DateTime?
-  audience    String   @default("ALL") // ALL or CLASS
+  audience    String   @default("ALL")
   classId     String?
   createdById String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @default(now()) @updatedAt
 
-  class   Class?  @relation(fields: [classId], references: [id], onDelete: SetNull)
-  creator User?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  class   Class? @relation(fields: [classId], references: [id], onDelete: SetNull)
+  creator User?  @relation(fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([audience])
   @@index([classId])

@@ -402,21 +402,32 @@ const AdminDashboard = () => {
           </CardHeader>
           <CardContent>
             {subjectData.length > 0 ? (
-              <ResponsiveContainer width="100%" height={300}>
+              <ResponsiveContainer width="100%" height={320}>
                 <PieChart>
                   <Pie
                     data={subjectData}
                     cx="50%"
                     cy="50%"
-                    outerRadius={80}
+                    innerRadius={60}
+                    outerRadius={110}
+                    paddingAngle={2}
+                    stroke="#fff"
+                    strokeWidth={2}
+                    isAnimationActive
                     dataKey="value"
-                    label={({ name, value }) => `${name}: ${value}`}
+                    label={({ percent }) => `${Math.round(percent * 100)}%`}
+                    labelStyle={{ fill: '#111827', fontSize: 12 }}
                   >
                     {subjectData.map((entry, index) => (
                       <Cell key={`cell-${index}`} fill={entry.color} />
                     ))}
                   </Pie>
-                  <Tooltip />
+                  <Tooltip
+                    formatter={(val, name, props) => [
+                      String(val),
+                      props?.payload?.name || name,
+                    ]}
+                  />
                 </PieChart>
               </ResponsiveContainer>
             ) : (
@@ -436,17 +447,25 @@ const AdminDashboard = () => {
         </CardHeader>
         <CardContent>
           <ResponsiveContainer width="100%" height={300}>
-            <LineChart data={attendanceTrend}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="month" />
-              <YAxis domain={[0, 100]} />
-              <Tooltip formatter={(value) => `${value}%`} />
+            <LineChart
+              data={attendanceTrend}
+              margin={{ left: 12, right: 12 }}
+            >
+              <CartesianGrid vertical={false} strokeDasharray="3 3" />
+              <XAxis
+                dataKey="month"
+                tickLine={false}
+                axisLine={false}
+                tickMargin={8}
+                tickFormatter={(value) => String(value).slice(0, 3)}
+              />
+              <Tooltip formatter={(value) => [`${value}%`, 'Attendance']} />
               <Line 
-                type="monotone" 
+                type="natural"
                 dataKey="percentage" 
-                stroke="#10b981" 
-                strokeWidth={3}
-                dot={{ fill: '#10b981', strokeWidth: 2, r: 6 }}
+                stroke="#60a5fa"
+                strokeWidth={2}
+                dot={false}
               />
             </LineChart>
           </ResponsiveContainer>

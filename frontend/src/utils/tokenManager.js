@@ -30,7 +30,8 @@ export const attemptTokenRefresh = async () => {
   try {
     console.log('[TokenManager] Attempting token refresh...')
     const response = await authAPI.refreshToken()
-    const newToken = response.data.token
+    // Backend returns { success: true, accessToken }; keep fallback for older shapes
+    const newToken = response?.data?.accessToken || response?.data?.token
 
     if (newToken) {
       store.dispatch(refreshToken({ token: newToken }))
@@ -43,7 +44,8 @@ export const attemptTokenRefresh = async () => {
   } catch (error) {
     console.error('[TokenManager] Token refresh failed:', error)
     processQueue(error, null)
-    store.dispatch(logout())
+    // Do not immediately logout here; let caller handle navigation.
+    // We return a rejected promise so the request interceptor can redirect once.
     throw error
   } finally {
     isRefreshing = false

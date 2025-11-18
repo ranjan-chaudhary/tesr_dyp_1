@@ -56,7 +56,7 @@ const AdminEvent = () => {
       } catch {
         setEvents([])
       } finally {
-        setLoading(false)
+      setLoading(false)
       }
     }
     load()
@@ -133,27 +133,27 @@ const AdminEvent = () => {
           location: payload.location,
           category: 'academic',
           status: 'upcoming',
-          participants: parseInt(eventForm.participants) || 0,
+      participants: parseInt(eventForm.participants) || 0,
           organizer: 'Admin',
-          budget: parseInt(eventForm.budget) || 0
+      budget: parseInt(eventForm.budget) || 0
         },
         ...prev
       ])
-      setShowCreateModal(false)
-      setEventForm({
-        title: '',
-        description: '',
-        date: '',
-        time: '',
-        location: '',
-        category: 'academic',
-        status: 'upcoming',
-        participants: 0,
-        organizer: '',
+    setShowCreateModal(false)
+    setEventForm({
+      title: '',
+      description: '',
+      date: '',
+      time: '',
+      location: '',
+      category: 'academic',
+      status: 'upcoming',
+      participants: 0,
+      organizer: '',
         budget: 0,
         audience: 'ALL',
         classId: ''
-      })
+    })
     } catch (e) {
       alert('Failed to create event')
     }
@@ -238,11 +238,10 @@ const AdminEvent = () => {
     }).format(amount)
   }
 
-  const upcomingEvents = events.filter(event => event.status === 'upcoming')
-  const completedEvents = events.filter(event => event.status === 'completed')
-  const filteredEvents = events.filter(event => 
-    filterType === 'all' || event.category === filterType
-  )
+  // Apply category filter first, then compute sections and stats
+  const filteredEvents = events.filter(event => filterType === 'all' || event.category === filterType)
+  const upcomingEvents = filteredEvents.filter(event => event.status === 'upcoming')
+  const completedEvents = filteredEvents.filter(event => event.status === 'completed')
 
   if (loading) {
     return (
@@ -285,7 +284,7 @@ const AdminEvent = () => {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm font-medium text-gray-600">Total Events</p>
-              <p className="text-2xl font-bold text-gray-900">{events.length}</p>
+              <p className="text-2xl font-bold text-gray-900">{filteredEvents.length}</p>
             </div>
             <CalendarDays className="w-8 h-8 text-gray-400" />
           </div>
@@ -306,7 +305,7 @@ const AdminEvent = () => {
             <div>
               <p className="text-sm font-medium text-gray-600">Total Participants</p>
               <p className="text-2xl font-bold text-blue-600">
-                {events.reduce((sum, event) => sum + event.participants, 0)}
+                {filteredEvents.reduce((sum, event) => sum + (event.participants || 0), 0)}
               </p>
             </div>
             <Users className="w-8 h-8 text-blue-400" />
@@ -318,7 +317,7 @@ const AdminEvent = () => {
             <div>
               <p className="text-sm font-medium text-gray-600">Total Budget</p>
               <p className="text-2xl font-bold text-purple-600">
-                {formatCurrency(events.reduce((sum, event) => sum + event.budget, 0))}
+                {formatCurrency(filteredEvents.reduce((sum, event) => sum + (event.budget || 0), 0))}
               </p>
             </div>
             <MapPin className="w-8 h-8 text-purple-400" />

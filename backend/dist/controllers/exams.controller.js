@@ -9,6 +9,11 @@ const listExams = async (req, res, next) => {
     try {
         const { teacherId, published } = req.query;
         const where = {};
+        // Students should only see published exams
+        const authUser = req.user || {};
+        if (authUser?.role?.toUpperCase() === 'STUDENT') {
+            where.isPublished = true;
+        }
         if (teacherId) {
             // Map teacherId to teacher record
             const teacher = await prisma_1.prisma.teacher.findUnique({ where: { userId: teacherId } });
@@ -146,16 +151,18 @@ const createExam = async (req, res, next) => {
                 Teacher: true,
             },
         });
-        // Emit real-time update to all users
+        // Emit real-time update scoped to roles
         if (global.socketService) {
-            global.socketService.emitToAll('exam_created', {
+            const payload = {
                 examId: exam.id,
                 title: exam.title,
                 subject: exam.type,
                 createdBy: exam.createdById,
                 isPublished: exam.isPublished,
                 timestamp: new Date().toISOString()
-            });
+            };
+            global.socketService.emitToRole('STUDENT', 'exam_created', payload);
+            global.socketService.emitToRole('TEACHER', 'exam_created', payload);
         }
         res.status(201).json({ success: true, data: exam });
     }

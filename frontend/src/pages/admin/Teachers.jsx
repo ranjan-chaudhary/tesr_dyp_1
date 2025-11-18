@@ -11,7 +11,9 @@ import { formatDate, formatPhone } from '../../utils/formatters'
 import { GraduationCap, Plus, Edit, Trash2, Search, UserPlus, X } from 'lucide-react'
 
 const schema = yup.object({
-  name: yup.string().required('Name is required'),
+  firstName: yup.string().required('First name is required'),
+  middleName: yup.string().optional(),
+  lastName: yup.string().required('Last name is required'),
   email: yup.string().email('Invalid email').required('Email is required'),
   password: yup.string().min(6, 'Password must be at least 6 characters').required('Password is required'),
   subjects: yup.array().min(1, 'At least one subject is required').required('Subjects are required'),
@@ -42,7 +44,9 @@ const AdminTeachers = () => {
   } = useForm({
     resolver: yupResolver(schema),
     defaultValues: {
-      name: '',
+      firstName: '',
+      middleName: '',
+      lastName: '',
       email: '',
       password: '',
       subjects: [],
@@ -90,7 +94,7 @@ const AdminTeachers = () => {
           }, 300)
 
           // Focus on first input field instantly
-          const firstInput = formCard.querySelector('input[name="name"]')
+          const firstInput = formCard.querySelector('input[name="firstName"]')
           if (firstInput) {
             firstInput.focus()
           }
@@ -133,14 +137,21 @@ const AdminTeachers = () => {
   const onSubmit = async (data) => {
     setSaving(true)
     try {
+      const fullName = [data.firstName, data.middleName, data.lastName].filter(Boolean).join(' ').trim()
+      const combine = (code, num) => {
+        const n = String(num || '').trim()
+        const c = String(code || '+91').trim()
+        if (!n) return ''
+        return n.startsWith('+') ? n : `${c}${n}`
+      }
       const teacherData = {
         email: data.email,
         password: data.password,
-        name: data.name,
+        name: fullName,
         subjects: Array.isArray(data.subjects) ? data.subjects : (data.subjects ? [data.subjects] : []),
         classes: Array.isArray(data.classes) ? data.classes : (data.classes ? [data.classes] : []),
         gender: data.gender,
-        phone: data.phone,
+        phone: combine(data.phoneCode, data.phone),
         address: data.address,
         qualification: data.qualification,
         experience: data.experience
@@ -172,7 +183,11 @@ const AdminTeachers = () => {
   const handleEdit = (teacher) => {
     setEditingTeacher(teacher)
     // Map the data structure to form fields
-    setValue('name', teacher.name || teacher.user?.name || '')
+    const full = String(teacher.name || teacher.user?.name || '').trim()
+    const parts = full ? full.split(/\s+/) : []
+    setValue('firstName', parts[0] || '')
+    setValue('middleName', parts.length > 2 ? parts.slice(1, -1).join(' ') : '')
+    setValue('lastName', parts.length > 1 ? parts[parts.length - 1] : '')
     setValue('email', teacher.user?.email || '')
     // Handle subjects array - convert from JSON if stored as array
     let teacherSubjects = []
@@ -263,7 +278,9 @@ const AdminTeachers = () => {
           onClick={() => {
             setEditingTeacher(null) // Ensure we're in add mode, not edit mode
             reset({
-              name: '',
+              firstName: '',
+              middleName: '',
+              lastName: '',
               email: '',
               password: '',
               subjects: [],
@@ -414,18 +431,42 @@ const AdminTeachers = () => {
             <CardContent>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div>
+                    <Label htmlFor="firstName">First Name *</Label>
+                    <Input
+                      id="firstName"
+                      name="firstName"
+                      {...register('firstName')}
+                      placeholder="First name"
+                      className={errors.firstName ? 'border-red-500' : ''}
+                    />
+                    {errors.firstName && (
+                      <p className="text-sm text-red-500 mt-1">{errors.firstName.message}</p>
+                    )}
+                  </div>
+                  <div>
+                    <Label htmlFor="middleName">Middle Name</Label>
+                    <Input
+                      id="middleName"
+                      name="middleName"
+                      {...register('middleName')}
+                      placeholder="Middle name (optional)"
+                    />
+                  </div>
                 <div>
-                  <Label htmlFor="name">Full Name *</Label>
+                    <Label htmlFor="lastName">Last Name *</Label>
                   <Input
-                    id="name"
-                    name="name"
-                    {...register('name')}
-                    placeholder="Enter teacher's full name"
-                    className={errors.name ? 'border-red-500' : ''}
+                      id="lastName"
+                      name="lastName"
+                      {...register('lastName')}
+                      placeholder="Last name"
+                      className={errors.lastName ? 'border-red-500' : ''}
                   />
-                  {errors.name && (
-                    <p className="text-sm text-red-500 mt-1">{errors.name.message}</p>
+                    {errors.lastName && (
+                      <p className="text-sm text-red-500 mt-1">{errors.lastName.message}</p>
                   )}
+                  </div>
                 </div>
 
                 <div>
@@ -530,11 +571,23 @@ const AdminTeachers = () => {
 
                 <div>
                   <Label htmlFor="phone">Phone</Label>
+                  <div className="flex">
+                    <select
+                      {...register('phoneCode')}
+                      className="p-2 border border-r-0 rounded-l-md bg-white"
+                      defaultValue="+91"
+                    >
+                      {['+91', '+1', '+44', '+61', '+81', '+971', '+49', '+33', '+86'].map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
                   <Input
                     id="phone"
                     {...register('phone')}
-                    className={errors.phone ? 'border-red-500' : ''}
+                      className={`rounded-l-none ${errors.phone ? 'border-red-500' : ''}`}
+                      placeholder="Enter phone number"
                   />
+                  </div>
                   {errors.phone && (
                     <p className="text-sm text-red-500 mt-1">{errors.phone.message}</p>
                   )}

@@ -1,3 +1,5 @@
+// src/controllers/students.controller.ts
+
 import { Request, Response, NextFunction } from "express";
 import { prisma } from "../db/prisma";
 import createHttpError from "http-errors";
@@ -90,10 +92,11 @@ export const getMyClass = async (req: AuthedRequest, res: Response, next: NextFu
  */
 export const createStudent = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { email, password, name, rollNumber, class: studentClass, subject, subjects, gender, phone, address, parentName, parentPhone, dateOfBirth } = req.body;
+    const { email, password, name, rollNumber, class: studentClass, section, subject, subjects, gender, phone, address, parentName, parentPhone, dateOfBirth } = req.body;
     
     // Handle both single subject (backward compatibility) and subjects array
-    const subjectsArray = Array.isArray(subjects) ? subjects : (subject ? [subject] : []);
+    // Normalize into an array when provided, otherwise [] (no subjects provided)
+    const subjectsArray: any[] = Array.isArray(subjects) ? subjects : (subject ? [subject] : []);
 
     if (!email || !password || !name || !rollNumber || !studentClass) {
       return res.status(400).json({
@@ -120,21 +123,26 @@ export const createStudent = async (req: Request, res: Response, next: NextFunct
       },
     });
 
+    const studentCreateData: any = {
+      userId: user.id,
+      name: user.name,
+      rollNo: rollNumber,
+      grade: studentClass,
+      section: section || null,
+      // For backward compatibility keep first subject in subject column if present
+      subject: subjectsArray.length > 0 ? subjectsArray[0] : (subject || null),
+      // Only include subjects property when array has entries; otherwise omit it and let DB default/null remain
+      ...(subjectsArray.length > 0 ? { subjects: subjectsArray } : {}),
+      gender: gender || null,
+      phone: phone || null,
+      address: address || null,
+      parentName: parentName || null,
+      parentPhone: parentPhone || null,
+      dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : null,
+    };
+
     const student = await prisma.student.create({
-      data: {
-        userId: user.id,
-        name: user.name,
-        rollNo: rollNumber,
-        grade: studentClass,
-        subject: subjectsArray[0] || subject || null, // Keep first subject for backward compatibility
-        subjects: subjectsArray.length > 0 ? subjectsArray : null,
-        gender: gender || null,
-        phone: phone || null,
-        address: address || null,
-        parentName: parentName || null,
-        parentPhone: parentPhone || null,
-        dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : null,
-      },
+      data: studentCreateData,
     });
 
     // Return student data with user info for frontend compatibility
@@ -155,10 +163,11 @@ export const createStudent = async (req: Request, res: Response, next: NextFunct
 export const updateStudent = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id: string = req.params.id;
-    const { email, name, rollNumber, class: studentClass, subject, subjects, gender, phone, address, parentName, parentPhone, dateOfBirth } = req.body;
+    const { email, name, rollNumber, class: studentClass, section, subject, subjects, gender, phone, address, parentName, parentPhone, dateOfBirth } = req.body;
     
     // Handle both single subject (backward compatibility) and subjects array
-    const subjectsArray = Array.isArray(subjects) ? subjects : (subject ? [subject] : undefined);
+    // If neither provided, subjectsArray will be undefined -> we won't modify the field
+    const subjectsArray: any[] | undefined = Array.isArray(subjects) ? subjects : (subject ? [subject] : (subjects === undefined && subject === undefined ? undefined : (Array.isArray(subjects) ? subjects : [])));
 
     const existing = await prisma.student.findUnique({ 
       where: { id },
@@ -189,21 +198,28 @@ export const updateStudent = async (req: Request, res: Response, next: NextFunct
       });
     }
 
-    // Update student data
+    // Prepare student update payload
+    const studentUpdateData: any = {
+      rollNo: rollNumber ?? existing.rollNo,
+      grade: studentClass ?? existing.grade,
+      section: section !== undefined ? section : existing.section,
+      // Keep the single-subject field updated if subject provided
+      ...(subject !== undefined ? { subject } : {}),
+      // For subjects JSON column:
+      // - If subjectsArray === undefined -> do not change the field
+      // - If subjectsArray is an array (even empty) -> set that array (empty array is valid JSON)
+      ...(subjectsArray !== undefined ? { subjects: subjectsArray } : {}),
+      gender: gender !== undefined ? gender : existing.gender,
+      phone: phone ?? existing.phone,
+      address: address ?? existing.address,
+      parentName: parentName ?? existing.parentName,
+      parentPhone: parentPhone ?? existing.parentPhone,
+      dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : existing.dateOfBirth,
+    };
+
     const updated = await prisma.student.update({
       where: { id },
-      data: {
-        rollNo: rollNumber ?? existing.rollNo,
-        grade: studentClass ?? existing.grade,
-        subject: subject !== undefined ? subject : existing.subject,
-        subjects: subjectsArray !== undefined ? (subjectsArray.length > 0 ? subjectsArray : null) : existing.subjects,
-        gender: gender !== undefined ? gender : existing.gender,
-        phone: phone ?? existing.phone,
-        address: address ?? existing.address,
-        parentName: parentName ?? existing.parentName,
-        parentPhone: parentPhone ?? existing.parentPhone,
-        dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : existing.dateOfBirth,
-      },
+      data: studentUpdateData,
       include: { user: true },
     });
 

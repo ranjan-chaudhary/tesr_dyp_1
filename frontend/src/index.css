@@ -27,25 +27,35 @@
   }
 
   .dark {
-    --background: 222.2 84% 4.9%;
+    /* Softer, modern dark palette with improved legibility */
+    --background: 220 15% 10%;
     --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
+
+    /* Make cards a touch lighter than background for separation */
+    --card: 220 18% 14%;
     --card-foreground: 210 40% 98%;
-    --popover: 222.2 84% 4.9%;
+
+    --popover: 220 18% 14%;
     --popover-foreground: 210 40% 98%;
-    --primary: 217.2 91.2% 59.8%;
+
+    --primary: 217 91% 60%;               /* blue brand */
     --primary-foreground: 222.2 84% 4.9%;
-    --secondary: 217.2 32.6% 17.5%;
+
+    --secondary: 220 16% 16%;
     --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
+
+    --muted: 220 14% 17%;                 /* chips/panels */
+    --muted-foreground: 215 14% 76%;      /* clearer secondary text */
+
+    --accent: 220 16% 18%;
     --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
+
+    --destructive: 0 72% 45%;
     --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 224.3 76.3% 94.1%;
+
+    --border: 220 12% 24%;                /* separators */
+    --input: 220 12% 24%;
+    --ring: 217 91% 60%;
   }
 }
 
@@ -55,5 +65,39 @@
   }
   body {
     @apply bg-background text-foreground;
+  }
+  /* Dark mode control and inputs polishing for better readability */
+  .dark input,
+  .dark select,
+  .dark textarea {
+    background-color: hsl(var(--card));
+    color: hsl(var(--foreground));
+    border-color: hsl(var(--border));
+  }
+  .dark input::placeholder,
+  .dark textarea::placeholder {
+    color: hsl(var(--muted-foreground));
+  }
+  /* Subtle elevation for cards in dark to avoid flat look */
+  .dark .shadow-sm {
+    box-shadow:
+      0 1px 2px 0 rgba(0,0,0,0.35),
+      0 0 0 1px hsl(var(--border));
+  }
+
+  /* Map common Tailwind gray text utilities to theme-aware colors in dark mode
+     to ensure legacy 'text-gray-xxx' usages remain readable without touching every file. */
+  .dark .text-gray-900,
+  .dark .text-gray-800 {
+    color: hsl(var(--foreground)) !important;
+  }
+  .dark .text-gray-700,
+  .dark .text-gray-600,
+  .dark .text-gray-500 {
+    color: hsl(var(--muted-foreground)) !important;
+  }
+  .dark .text-gray-400 {
+    color: hsl(var(--muted-foreground)) !important;
+    opacity: .85;
   }
 }

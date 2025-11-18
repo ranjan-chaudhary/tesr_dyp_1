@@ -34,6 +34,7 @@ const Classes = () => {
   // Form states
   const [classForm, setClassForm] = useState({
     class_name: '',
+    classLevel: '', // 1-12
     section: '',
     academicYear: '',
     capacity: '',
@@ -76,10 +77,10 @@ const Classes = () => {
 
   // Auto-fill capacity when grade and section are selected
   useEffect(() => {
-    if (classForm.grade && classForm.section) {
+    if ((classForm.grade || classForm.classLevel) && classForm.section) {
       // Find existing class with same grade and section
       const existingClass = classes.find(
-        c => c.grade === classForm.grade && c.section === classForm.section
+        c => (c.grade === (classForm.grade || classForm.classLevel)) && c.section === classForm.section
       )
       
       if (existingClass) {
@@ -92,7 +93,8 @@ const Classes = () => {
       } else {
         // If no existing class, check students directly by matching class name pattern
         // Students have class names like "10A", "10B", "11A" which combine grade + section
-        const expectedClassName = `${classForm.grade}${classForm.section}` // e.g., "10A"
+        const level = classForm.grade || classForm.classLevel
+        const expectedClassName = `${level}${classForm.section}` // e.g., "10A"
         
         const studentsInClass = students.filter(student => {
           // Method 1: Check if student has a class object with matching name/grade/section
@@ -100,7 +102,7 @@ const Classes = () => {
             // Match by class name (e.g., "10A")
             if (student.class.name === expectedClassName) return true
             // Match by grade + section
-            if (student.class.grade === classForm.grade && student.class.section === classForm.section) return true
+            if (student.class.grade === level && student.class.section === classForm.section) return true
           }
           
           // Method 2: Check student's grade field - it might contain class name like "10A"
@@ -108,7 +110,7 @@ const Classes = () => {
             // If grade is exactly the expected class name (e.g., "10A")
             if (student.grade === expectedClassName) return true
             // If grade matches the numeric part and we can check section
-            if (student.grade === classForm.grade) {
+            if (student.grade === level) {
               // Check if there's additional info that indicates the section
               // Some systems store "10A" in grade field
               const gradeStr = String(student.grade)
@@ -122,7 +124,7 @@ const Classes = () => {
             // Direct match
             if (studentClassName === expectedClassName) return true
             // Pattern match: contains both grade and section
-            const gradeStr = String(classForm.grade)
+            const gradeStr = String(level)
             const sectionStr = String(classForm.section)
             if (String(studentClassName).includes(gradeStr) && 
                 String(studentClassName).includes(sectionStr)) {
@@ -134,7 +136,7 @@ const Classes = () => {
         })
         
         console.log('[Classes] Auto-fill capacity:', {
-          grade: classForm.grade,
+          grade: level,
           section: classForm.section,
           expectedClassName,
           studentsInClass: studentsInClass.length,
@@ -155,67 +157,47 @@ const Classes = () => {
         }
       }
     }
-  }, [classForm.grade, classForm.section, classes, students])
+  }, [classForm.grade, classForm.classLevel, classForm.section, classes, students])
 
   // Get unique grades and sections from existing classes and students
-  const getUniqueGrades = () => {
-    // Get grades from classes
-    const classGrades = classes.map(c => c.grade).filter(Boolean)
-    // Get grades from students (fallback if no classes exist)
-    const studentGrades = students.map(s => s.grade).filter(Boolean)
-    // Also extract grades from class names like "10A" -> "10"
-    const classNamesGrades = classes
-      .map(c => c.name)
-      .filter(Boolean)
-      .map(name => {
-        // Extract grade from class name like "10A" -> "10"
-        const match = name.match(/^(\d+)/)
-        return match ? match[1] : null
-      })
-      .filter(Boolean)
-    // Also extract from students' class names
-    const studentClassGrades = students
-      .map(s => {
-        if (s.class?.grade) return s.class.grade
-        if (s.class?.name) {
-          const match = s.class.name.match(/^(\d+)/)
-          return match ? match[1] : null
-        }
-        return null
-      })
-      .filter(Boolean)
-    // Combine and get unique values
-    const allGrades = [...new Set([...classGrades, ...studentGrades, ...classNamesGrades, ...studentClassGrades])]
-    return allGrades.sort()
+  const gradeOptions = Array.from({ length: 12 }, (_, i) => String(i + 1))
+  const sectionOptions = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i))
+
+  const selectedClassLevel = classForm.classLevel || classForm.grade
+
+  const handleClassLevelSelect = (level) => {
+    console.log('[Classes] Class level selected:', level)
+    setClassForm((prev) => {
+      const next = { ...prev, classLevel: level, grade: level }
+      if (prev.section) {
+        next.class_name = `${level}${prev.section}`
+      } else if (!prev.class_name || /^\d+[A-Z]?$/.test(prev.class_name)) {
+        next.class_name = `${level}`
+      }
+      return next
+    })
   }
 
-  const getUniqueSections = () => {
-    // Get sections from classes
-    const classSections = classes.map(c => c.section).filter(Boolean)
-    // Extract sections from class names like "10A" -> "A"
-    const classNamesSections = classes
-      .map(c => c.name)
-      .filter(Boolean)
-      .map(name => {
-        // Extract section from class name like "10A" -> "A"
-        const match = name.match(/\d+([A-Z])/i)
-        return match ? match[1].toUpperCase() : null
-      })
-      .filter(Boolean)
-    // Get sections from students' class names
-    const studentClassSections = students
-      .map(s => {
-        if (s.class?.section) return s.class.section
-        if (s.class?.name) {
-          const match = s.class.name.match(/\d+([A-Z])/i)
-          return match ? match[1].toUpperCase() : null
-        }
-        return null
-      })
-      .filter(Boolean)
-    // Combine and get unique values
-    const allSections = [...new Set([...classSections, ...classNamesSections, ...studentClassSections])]
-    return allSections.sort()
+  const handleSectionSelect = (section) => {
+    console.log('[Classes] Section selected:', section)
+    setClassForm((prev) => {
+      const level = prev.classLevel || prev.grade
+      const next = { ...prev, section }
+      if (level) {
+        next.class_name = `${level}${section}`
+      }
+      return next
+    })
+  }
+
+  const fetchTeachers = async () => {
+    try {
+      const res = await teachersAPI.getAll()
+      const raw = Array.isArray(res?.data?.data) ? res.data.data : (Array.isArray(res?.data) ? res.data : [])
+      if (Array.isArray(raw)) setTeachers(raw)
+    } catch (err) {
+      console.error('[Classes] Failed to fetch teachers (on-demand):', err?.response?.data || err)
+    }
   }
 
   const fetchData = async () => {
@@ -244,7 +226,7 @@ const Classes = () => {
         console.error('[Classes] Failed to fetch class list:', classesRes.reason?.response?.data || classesRes.reason)
       }
 
-      let teachersData = []
+      let teachersData = undefined
       if (teachersRes.status === 'fulfilled') {
         teachersData = parseResponse(teachersRes.value)
       } else {
@@ -260,11 +242,11 @@ const Classes = () => {
 
       console.log('[Classes] Parsed data:', {
         classes: classesData.length,
-        teachers: teachersData.length,
+        teachers: Array.isArray(teachersData) ? teachersData.length : (teachers?.length || 0),
         students: studentsData.length
       })
 
-      if (teachersData.length > 0) {
+      if (teachersData?.length > 0) {
         console.log('[Classes] Sample teacher:', JSON.stringify(teachersData[0], null, 2))
       } else if (teachersRes.status === 'fulfilled') {
         console.warn('[Classes] Teachers response empty:', teachersRes.value?.data)
@@ -280,12 +262,12 @@ const Classes = () => {
       }
 
       setClasses(classesData)
-      setTeachers(teachersData)
+      if (Array.isArray(teachersData)) setTeachers(teachersData) // do not overwrite with [] on failure
       setStudents(studentsData)
 
       console.log('[Classes] State updated:', {
         classes: classesData.length,
-        teachers: teachersData.length,
+        teachers: Array.isArray(teachersData) ? teachersData.length : (teachers?.length || 0),
         students: studentsData.length
       })
 
@@ -307,6 +289,13 @@ const Classes = () => {
       setLoading(false)
     }
   }
+
+  // If modal opens and no teachers loaded yet, refetch teachers on-demand
+  useEffect(() => {
+    if (showCreateModal && !editingClass && teachers.length === 0) {
+      fetchTeachers()
+    }
+  }, [showCreateModal])
 
   const showSuccess = (message) => {
     setSuccessMessage(message)
@@ -330,14 +319,19 @@ const Classes = () => {
       errors.section = 'Section is required'
     }
 
-    if (!classForm.teacher_id) {
-      errors.teacher_id = 'Class teacher is required'
+    if (!(classForm.classLevel || classForm.grade)) {
+      errors.classLevel = 'Class is required'
     }
 
-    // Validate subjects
-    const validSubjects = classForm.subjects.filter(s => s && s.trim() !== '')
-    if (validSubjects.length === 0) {
-      errors.subjects = 'At least one subject is required'
+    // Only enforce teacher and subjects on create (not required for simple edits)
+    if (!editingClass) {
+      if (!classForm.teacher_id) {
+        errors.teacher_id = 'Class teacher is required'
+      }
+      const validSubjects = classForm.subjects.filter(s => s && s.trim() !== '')
+      if (validSubjects.length === 0) {
+        errors.subjects = 'At least one subject is required'
+      }
     }
 
     // Validate time if provided
@@ -373,6 +367,7 @@ const Classes = () => {
 
     try {
       // Prepare payload for main class teacher
+      const effectiveGrade = classForm.grade || classForm.classLevel
       const payload = {
         class_name: classForm.class_name.trim(),
         section: classForm.section.trim(),
@@ -383,15 +378,16 @@ const Classes = () => {
         start_time: classForm.start_time || undefined,
         end_time: classForm.end_time || undefined,
         days: classForm.days.length > 0 ? classForm.days : undefined,
-        grade: classForm.grade || undefined,
+        grade: effectiveGrade || undefined,
         description: classForm.description || undefined
       }
 
       const response = await classesAPI.create(payload)
-      const createdClassId = response.data?.class_id || response.data?.data?.id
+      const createdClass = response?.data?.data || response?.data || null
+      const createdClassId = response?.data?.class_id || createdClass?.id
       
       // If multiple teachers are assigned, add them
-      if (showMultipleTeachers && teacherAssignments.length > 0) {
+      if (createdClassId && showMultipleTeachers && teacherAssignments.length > 0) {
         const validAssignments = teacherAssignments.filter(
           ta => ta.teacher_id && ta.subject && ta.subject.trim() !== ''
         )
@@ -415,7 +411,12 @@ const Classes = () => {
       }
       
       // Show success message
-      showSuccess(response.data?.message || 'Class Created Successfully')
+      showSuccess(response?.data?.message || 'Class Created Successfully')
+
+      // Optimistically add created class to the list to avoid temporary missing data
+      if (createdClass && createdClass.id) {
+        setClasses((prev) => [{ ...createdClass }, ...prev.filter(c => c.id !== createdClass.id)])
+      }
       
       // Close modal and reset form
       setShowCreateModal(false)
@@ -447,23 +448,63 @@ const Classes = () => {
     }
 
     try {
+      const effectiveGrade = classForm.grade || classForm.classLevel
+      // Keep class name consistent; if user empties it, derive from grade+section
+      const derivedName = classForm.class_name?.trim() || (effectiveGrade && classForm.section ? `${effectiveGrade}${classForm.section}` : '')
+      if (!derivedName) {
+        showError('Class name is required')
+        return
+      }
       await classesAPI.update(editingClass.id, {
-        name: classForm.class_name,
+        name: derivedName,
         section: classForm.section,
         academicYear: classForm.academicYear,
         capacity: classForm.capacity ? parseInt(classForm.capacity) : null,
-        grade: classForm.grade,
+        grade: effectiveGrade,
         description: classForm.description
       })
       
       showSuccess('Class updated successfully')
+      // Optimistic local update to avoid temporary missing data before refetch
+      setClasses((prev) => prev.map((c) => (
+        c.id === editingClass.id 
+          ? { 
+              ...c, 
+              name: derivedName, 
+              section: classForm.section, 
+              academicYear: classForm.academicYear || c.academicYear,
+              capacity: classForm.capacity ? parseInt(classForm.capacity) : c.capacity,
+              grade: effectiveGrade || c.grade,
+              description: classForm.description || c.description
+            }
+          : c
+      )))
+
+      // Apply class teacher change if requested
+      if (editTeacherId && editTeacherId !== (editingClass.classTeachers?.find(ct => ct.isClassTeacher)?.teacher?.id || '')) {
+        try {
+          await classesAPI.assignTeacher({
+            classId: editingClass.id,
+            teacherId: editTeacherId,
+            subject: (classForm.subjects && classForm.subjects[0]) ? classForm.subjects[0] : 'General',
+            isClassTeacher: true,
+          })
+        } catch (e) {
+          console.error('[Classes] Failed to update class teacher:', e)
+        }
+      }
       setShowCreateModal(false)
       setEditingClass(null)
       resetClassForm()
       fetchData()
     } catch (error) {
       console.error('Error updating class:', error)
-      showError(error.response?.data?.message || 'Failed to update class')
+      const msg = error?.response?.data?.message || error?.message || 'Failed to update class'
+      if (msg.toLowerCase().includes('already exists')) {
+        showError('Class name already exists. Please choose a different name.')
+      } else {
+        showError(msg)
+      }
     }
   }
 
@@ -538,9 +579,13 @@ const Classes = () => {
 
   const openEditModal = (classData) => {
     setEditingClass(classData)
+    const derivedGrade = classData.grade || (classData.name?.match(/^(\d+)/)?.[1] ?? '')
+    const derivedSection = classData.section || (classData.name?.match(/\d+([A-Z])/i)?.[1]?.toUpperCase() ?? '')
+    const currentClassTeacherId = classData.classTeachers?.find(ct => ct.isClassTeacher)?.teacher?.id || ''
     setClassForm({
-      class_name: classData.name || '',
-      section: classData.section || '',
+      class_name: classData.name || (derivedGrade && derivedSection ? `${derivedGrade}${derivedSection}` : ''),
+      classLevel: derivedGrade || '',
+      section: derivedSection || '',
       academicYear: classData.academicYear || '',
       capacity: classData.capacity?.toString() || '',
       teacher_id: '',
@@ -548,11 +593,14 @@ const Classes = () => {
       start_time: '',
       end_time: '',
       days: [],
-      grade: classData.grade || '',
+      grade: derivedGrade || '',
       description: classData.description || ''
     })
+    setEditTeacherId(currentClassTeacherId)
     setShowCreateModal(true)
   }
+
+  const [editTeacherId, setEditTeacherId] = useState('')
 
   const openAssignStudentModal = (classId) => {
     setStudentAssignment({
@@ -565,6 +613,7 @@ const Classes = () => {
   const resetClassForm = () => {
     setClassForm({
       class_name: '',
+      classLevel: '',
       section: '',
       academicYear: '',
       capacity: '',
@@ -579,6 +628,7 @@ const Classes = () => {
     setTeacherAssignments([{ teacher_id: '', subject: '', start_time: '', end_time: '', days: [] }])
     setShowMultipleTeachers(false)
     setEditingClass(null)
+    setEditTeacherId('')
     setFormErrors({})
   }
 
@@ -809,7 +859,28 @@ const Classes = () => {
                     <Input
                       id="class_name"
                       value={classForm.class_name}
-                      onChange={(e) => setClassForm({ ...classForm, class_name: e.target.value })}
+                      onChange={(e) => {
+                        const raw = e.target.value
+                        const upper = raw.toUpperCase()
+                        setClassForm((prev) => {
+                          const next = { ...prev, class_name: raw }
+                          // Try to extract class level and section from typed name
+                          // Accept formats like "12A", "12 A", "Class 12 - Section A"
+                          const trimmed = upper.trim()
+                          const m1 = trimmed.match(/^([1-9]|1[0-2])\s*-?\s*([A-Z])$/) // 12A or 12 A
+                          const m2 = trimmed.match(/^CLASS\s*([1-9]|1[0-2])\s*[- ]?\s*SECTION\s*([A-Z])$/) // CLASS 12 - SECTION A
+                          const m = m1 || m2
+                          if (m) {
+                            const lvl = String(m[1])
+                            const sec = String(m[2]).toUpperCase()
+                            next.classLevel = lvl
+                            next.grade = lvl
+                            next.section = sec
+                            next.class_name = `${lvl}${sec}`
+                          }
+                          return next
+                        })
+                      }}
                       placeholder="e.g., Grade 6"
                       className={formErrors.class_name ? 'border-red-500' : ''}
                       required
@@ -820,97 +891,46 @@ const Classes = () => {
                   </div>
 
                   <div>
-                    <Label>
-                      Grade <span className="text-gray-500 text-xs">(Select from existing)</span>
-                      {getUniqueGrades().length > 0 && (
-                        <span className="text-xs text-green-600 ml-2">
-                          ({getUniqueGrades().length} available)
-                        </span>
-                      )}
+                    <Label htmlFor="classLevel">
+                      Class <span className="text-red-500">*</span> <span className="text-gray-500 text-xs">(1 - 12)</span>
                     </Label>
-                    <div className="grid grid-cols-4 gap-2 mt-2">
-                      {getUniqueGrades().length > 0 ? (
-                        getUniqueGrades().map((grade) => (
-                          <label
-                            key={grade}
-                            className={`flex items-center space-x-2 p-2 border rounded-md cursor-pointer hover:bg-gray-50 transition-colors ${
-                              classForm.grade === grade ? 'bg-blue-50 border-blue-500' : ''
-                            }`}
-                          >
-                            <input
-                              type="radio"
-                              name="grade"
-                              checked={classForm.grade === grade}
-                              onChange={() => {
-                                console.log('[Classes] Grade selected:', grade)
-                                setClassForm({ ...classForm, grade })
-                              }}
-                              className="w-4 h-4"
-                            />
-                            <span className="text-sm">Grade {grade}</span>
-                          </label>
-                        ))
-                      ) : (
-                        <div className="col-span-4">
-                          <Input
-                            id="grade"
-                            value={classForm.grade}
-                            onChange={(e) => setClassForm({ ...classForm, grade: e.target.value })}
-                            placeholder="e.g., 6, 7, 8, 10, 11"
-                            className="w-full"
-                          />
-                          <p className="text-xs text-gray-500 mt-1">No existing grades found. Enter manually.</p>
-                        </div>
-                      )}
-                    </div>
+                    <select
+                      id="classLevel"
+                      value={selectedClassLevel || ''}
+                      onChange={(e) => handleClassLevelSelect(e.target.value)}
+                      className={`w-full p-2 border rounded-md ${formErrors.classLevel ? 'border-red-500' : ''}`}
+                      required
+                    >
+                      <option value="">Select Class</option>
+                      {gradeOptions.map((level) => (
+                        <option key={level} value={level}>
+                          Class {level}
+                        </option>
+                      ))}
+                    </select>
+                    {formErrors.classLevel && (
+                      <p className="text-sm text-red-500 mt-1">{formErrors.classLevel}</p>
+                    )}
                   </div>
 
                   <div>
-                    <Label>
-                      Section <span className="text-red-500">*</span> <span className="text-gray-500 text-xs">(Select from existing)</span>
-                      {getUniqueSections().length > 0 && (
-                        <span className="text-xs text-green-600 ml-2">
-                          ({getUniqueSections().length} available)
-                        </span>
-                      )}
+                    <Label htmlFor="section">
+                      Section <span className="text-red-500">*</span> <span className="text-gray-500 text-xs">(A - Z)</span>
                     </Label>
-                    <div className="grid grid-cols-4 gap-2 mt-2">
-                      {getUniqueSections().length > 0 ? (
-                        getUniqueSections().map((section) => (
-                          <label
-                            key={section}
-                            className={`flex items-center space-x-2 p-2 border rounded-md cursor-pointer hover:bg-gray-50 transition-colors ${
-                              classForm.section === section ? 'bg-blue-50 border-blue-500' : ''
-                            }`}
-                          >
-                            <input
-                              type="radio"
-                              name="section"
-                              checked={classForm.section === section}
-                              onChange={() => {
-                                console.log('[Classes] Section selected:', section)
-                                setClassForm({ ...classForm, section })
-                              }}
-                              className="w-4 h-4"
-                              required
-                            />
-                            <span className="text-sm">Section {section}</span>
-                          </label>
-                        ))
-                      ) : (
-                        <div className="col-span-4">
-                          <Input
-                            id="section"
-                            value={classForm.section}
-                            onChange={(e) => setClassForm({ ...classForm, section: e.target.value })}
-                            placeholder="e.g., A, B, C"
-                            className={formErrors.section ? 'border-red-500' : ''}
-                            required
-                          />
-                          <p className="text-xs text-gray-500 mt-1">No existing sections found. Enter manually.</p>
-                        </div>
-                      )}
-                    </div>
+                    <select
+                      id="section"
+                      value={classForm.section || ''}
+                      onChange={(e) => handleSectionSelect(e.target.value)}
+                      className={`w-full p-2 border rounded-md ${formErrors.section ? 'border-red-500' : ''}`}
+                      required
+                    >
+                      <option value="">Select Section</option>
+                      {sectionOptions.map((section) => (
+                        <option key={section} value={section}>
+                          Section {section}
+                        </option>
+                      ))}
+                    </select>
                     {formErrors.section && (
                       <p className="text-sm text-red-500 mt-1">{formErrors.section}</p>
                     )}
@@ -929,9 +949,9 @@ const Classes = () => {
                   <div>
                     <Label htmlFor="capacity">
                       Capacity 
-                      {classForm.grade && classForm.section && classForm.capacity && (
+                      {selectedClassLevel && classForm.section && classForm.capacity && (
                         <span className="text-xs text-green-600 ml-2 font-medium">
-                          ✓ Auto-filled: {classForm.capacity} students in Grade {classForm.grade} Section {classForm.section}
+                          ✓ Auto-filled: {classForm.capacity} students in Class {selectedClassLevel} Section {classForm.section}
                         </span>
                       )}
                     </Label>
@@ -946,9 +966,9 @@ const Classes = () => {
                     {formErrors.capacity && (
                       <p className="text-sm text-red-500 mt-1">{formErrors.capacity}</p>
                     )}
-                    {classForm.grade && classForm.section && !classForm.capacity && (
+                    {selectedClassLevel && classForm.section && !classForm.capacity && (
                       <p className="text-xs text-gray-500 mt-1">
-                        No existing students found for Grade {classForm.grade} Section {classForm.section}. Enter capacity manually.
+                        No existing students found for Class {selectedClassLevel} Section {classForm.section}. Enter capacity manually.
                       </p>
                     )}
                   </div>
@@ -1018,35 +1038,15 @@ const Classes = () => {
                         {formErrors.teacher_id && (
                           <p className="text-sm text-red-500 mt-1">{formErrors.teacher_id}</p>
                         )}
-                        {!loading && (
-                          <>
-                            {teachers.length > 0 ? (
-                              <div className="mt-2 p-2 bg-green-50 border border-green-200 rounded text-xs space-y-1">
-                                <p className="text-green-700 font-medium">
-                                  ✓ {teachers.length} {teachers.length === 1 ? 'teacher' : 'teachers'} loaded successfully
-                                </p>
-                                <div className="text-green-600">
-                                  {teachers.slice(0, 5).map((t) => (
-                                    <div key={t.id}>
-                                      • {t.user?.name || t.name || 'Unknown'}{t.user?.email ? ` – ${t.user.email}` : ''}
-                                    </div>
-                                  ))}
-                                  {teachers.length > 5 && (
-                                    <div className="italic">…and {teachers.length - 5} more</div>
-                                  )}
-                                </div>
-                              </div>
-                            ) : (
-                              <div className="mt-2 p-2 bg-yellow-50 border border-yellow-200 rounded text-xs">
-                                <p className="text-yellow-700 font-medium">
-                                  ⚠ No teachers found in the system
-                                </p>
-                                <p className="text-yellow-600 mt-1">
-                                  Please add teachers from the <strong>Teachers</strong> page first, then click <strong>Refresh</strong>.
-                                </p>
-                              </div>
-                            )}
-                          </>
+                        {!loading && teachers.length === 0 && (
+                          <div className="mt-2 p-2 bg-yellow-50 border border-yellow-200 rounded text-xs">
+                            <p className="text-yellow-700 font-medium">
+                              ⚠ No teachers found in the system
+                            </p>
+                            <p className="text-yellow-600 mt-1">
+                              Please add teachers from the <strong>Teachers</strong> page first, then click <strong>Refresh</strong>.
+                            </p>
+                          </div>
                         )}
                       </div>
 
@@ -1259,6 +1259,68 @@ const Classes = () => {
                       </div>
                     </div>
                   </>
+                )}
+
+                {editingClass && (
+                  <div className="space-y-4 border-t pt-4">
+                    <h3 className="font-semibold text-lg">Class Teacher</h3>
+                    <div>
+                      <Label htmlFor="edit_teacher_id">
+                        Change Class Teacher <span className="text-red-500">*</span>
+                        <span className="text-sm ml-2">
+                          {loading ? (
+                            <span className="text-gray-500">(Loading...)</span>
+                          ) : teachers.length > 0 ? (
+                            <span className="text-green-600 font-medium">
+                              ({teachers.length} {teachers.length === 1 ? 'teacher' : 'teachers'} available)
+                            </span>
+                          ) : (
+                            <span className="text-yellow-600">(No teachers found)</span>
+                          )}
+                        </span>
+                      </Label>
+                      <select
+                        id="edit_teacher_id"
+                        value={editTeacherId}
+                        onChange={(e) => setEditTeacherId(e.target.value)}
+                        className={`w-full p-2 border rounded-md ${formErrors.teacher_id ? 'border-red-500' : ''}`}
+                        required
+                        disabled={loading}
+                      >
+                        <option value="">
+                          {loading ? 'Loading teachers...' : `Select a teacher (${teachers.length} found)`}
+                        </option>
+                        {!loading && teachers && teachers.length > 0 ? (
+                          teachers.map((teacher, index) => {
+                            const teacherName = teacher.user?.name || teacher.name || 'Unknown'
+                            const teacherEmail = teacher.user?.email || teacher.email || ''
+                            const teacherId = teacher.id || `teacher-${index}`
+                            const label = teacherEmail ? `${teacherName} (${teacherEmail})` : teacherName
+                            return (
+                              <option key={teacherId} value={teacherId}>
+                                {label}
+                              </option>
+                            )
+                          })
+                        ) : !loading ? (
+                          <option value="" disabled>No teachers available - Add teachers first</option>
+                        ) : null}
+                      </select>
+                      {formErrors.teacher_id && (
+                        <p className="text-sm text-red-500 mt-1">{formErrors.teacher_id}</p>
+                      )}
+                      {!loading && teachers.length === 0 && (
+                        <div className="mt-2 p-2 bg-yellow-50 border border-yellow-200 rounded text-xs">
+                          <p className="text-yellow-700 font-medium">
+                            ⚠ No teachers found in the system
+                          </p>
+                          <p className="text-yellow-600 mt-1">
+                            Please add teachers from the <strong>Teachers</strong> page first, then click <strong>Refresh</strong>.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 )}
 
                 {/* Form Actions */}

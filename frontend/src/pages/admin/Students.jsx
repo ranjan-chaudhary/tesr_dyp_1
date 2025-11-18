@@ -10,18 +10,30 @@ import { studentsAPI } from '../../services/api'
 import { formatDate, formatPhone } from '../../utils/formatters'
 import { Users, Plus, Edit, Trash2, Search, UserPlus, X } from 'lucide-react'
 
+const countryCodes = ['+91', '+1', '+44', '+61', '+81', '+971', '+49', '+33', '+86']
+
 const schema = yup.object({
-  name: yup.string().required('Name is required'),
+  firstName: yup.string().required('First name is required'),
+  middleName: yup.string().optional(),
+  lastName: yup.string().required('Last name is required'),
   email: yup.string().email('Invalid email').required('Email is required'),
   password: yup.string().min(6, 'Password must be at least 6 characters').required('Password is required'),
   class: yup.string().required('Class is required'),
+  section: yup.string().optional(),
   rollNumber: yup.string().required('Roll number is required'),
+  admissionNumber: yup.string().optional(),
+  registrationNumber: yup.string().optional(),
   subjects: yup.array().optional(),
   gender: yup.string().optional(),
   phone: yup.string().optional(),
+  phoneCode: yup.string().optional(),
   address: yup.string().optional(),
   parentName: yup.string().optional(),
   parentPhone: yup.string().optional(),
+  parentPhoneCode: yup.string().optional(),
+  guardianName: yup.string().optional(),
+  guardianPhone: yup.string().optional(),
+  guardianPhoneCode: yup.string().optional(),
   dateOfBirth: yup.string().optional()
 })
 
@@ -30,6 +42,7 @@ const AdminStudents = () => {
   const [filteredStudents, setFilteredStudents] = useState([])
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedClass, setSelectedClass] = useState('all')
+  const [selectedSection, setSelectedSection] = useState('all')
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [editingStudent, setEditingStudent] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -45,17 +58,27 @@ const AdminStudents = () => {
   } = useForm({
     resolver: yupResolver(schema),
     defaultValues: {
-      name: '',
+      firstName: '',
+      middleName: '',
+      lastName: '',
       email: '',
       password: '',
       class: '',
+      section: '',
       rollNumber: '',
+      admissionNumber: '',
+      registrationNumber: '',
       subjects: [],
       gender: '',
       phone: '',
+      phoneCode: '+91',
       address: '',
       parentName: '',
       parentPhone: '',
+      parentPhoneCode: '+91',
+      guardianName: '',
+      guardianPhone: '',
+      guardianPhoneCode: '+91',
       dateOfBirth: ''
     }
   })
@@ -73,7 +96,46 @@ const AdminStudents = () => {
     }
   }
 
-  const classes = ['10A', '10B', '11A', '11B', '12A', '12B']
+  // Generate classes 1-12 for dropdown
+  const classes = Array.from({ length: 12 }, (_, i) => String(i + 1))
+  
+  // Generate sections A-Z for dropdown
+  const sections = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i))
+
+  // Get unique classes from registered students
+  const registeredClasses = Array.from(
+    new Set(
+      students
+        .map(student => student.grade || student.class)
+        .filter(Boolean)
+        .sort((a, b) => {
+          // Sort numerically if both are numbers, otherwise alphabetically
+          const numA = parseInt(a)
+          const numB = parseInt(b)
+          if (!isNaN(numA) && !isNaN(numB)) {
+            return numA - numB
+          }
+          return a.localeCompare(b)
+        })
+    )
+  )
+
+  // Get unique sections from registered students (filtered by selected class if any)
+  const getAvailableSections = () => {
+    let studentsToCheck = students
+    if (selectedClass !== 'all') {
+      studentsToCheck = students.filter(s => s.grade === selectedClass || s.class === selectedClass)
+    }
+    return Array.from(
+      new Set(
+        studentsToCheck
+          .map(student => student.section)
+          .filter(Boolean)
+          .sort()
+      )
+    )
+  }
+  const availableSections = getAvailableSections()
 
   // Helper function to focus form instantly (modal appears instantly)
   const focusForm = useCallback(() => {
@@ -91,7 +153,7 @@ const AdminStudents = () => {
           }, 300)
 
           // Focus on first input field instantly
-          const firstInput = formCard.querySelector('input[name="name"]')
+          const firstInput = formCard.querySelector('input[name="firstName"]')
           if (firstInput) {
             firstInput.focus()
           }
@@ -117,8 +179,8 @@ const AdminStudents = () => {
     // Filter by search term
     if (searchTerm) {
       filtered = filtered.filter(student =>
-        student.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        student.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        student.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        student.user?.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
         student.rollNo?.toLowerCase().includes(searchTerm.toLowerCase())
       )
     }
@@ -128,8 +190,13 @@ const AdminStudents = () => {
       filtered = filtered.filter(student => student.grade === selectedClass || student.class === selectedClass)
     }
 
+    // Filter by section
+    if (selectedSection !== 'all') {
+      filtered = filtered.filter(student => student.section === selectedSection)
+    }
+
     setFilteredStudents(filtered)
-  }, [students, searchTerm, selectedClass])
+  }, [students, searchTerm, selectedClass, selectedSection])
 
   const onSubmit = async (data) => {
     setSaving(true)
@@ -153,18 +220,31 @@ const AdminStudents = () => {
         ? data.subjects 
         : (data.subjects ? [data.subjects] : [])
       
+      const fullName = [data.firstName, data.middleName, data.lastName].filter(Boolean).join(' ').trim()
+      const getCombinedPhone = (code, number) => {
+        const trimmed = String(number || '').trim()
+        const c = String(code || '+91').trim()
+        if (!trimmed) return ''
+        return trimmed.startsWith('+') ? trimmed : `${c}${trimmed}`
+      }
+      
       const studentData = {
         email: data.email.trim(),
         password: data.password || 'password123',
-        name: data.name.trim(),
+        name: fullName,
         rollNumber: data.rollNumber.trim(),
+        ...(data.admissionNumber && { admissionNumber: data.admissionNumber.trim() }),
+        ...(data.registrationNumber && { registrationNumber: data.registrationNumber.trim() }),
         class: data.class,
+        ...(data.section && { section: data.section }),
         ...(subjectsArray.length > 0 && { subjects: subjectsArray }),
         ...(data.gender && { gender: data.gender }),
-        ...(data.phone && { phone: data.phone.trim() }),
+        ...(data.phone && { phone: getCombinedPhone(data.phoneCode, data.phone) }),
         ...(data.address && { address: data.address.trim() }),
         ...(data.parentName && { parentName: data.parentName.trim() }),
-        ...(data.parentPhone && { parentPhone: data.parentPhone.trim() }),
+        ...(data.parentPhone && { parentPhone: getCombinedPhone(data.parentPhoneCode, data.parentPhone) }),
+        ...(data.guardianName && { guardianName: data.guardianName.trim() }),
+        ...(data.guardianPhone && { guardianPhone: getCombinedPhone(data.guardianPhoneCode, data.guardianPhone) }),
         ...(data.dateOfBirth && { dateOfBirth: data.dateOfBirth })
       }
 
@@ -217,10 +297,14 @@ const AdminStudents = () => {
 
   const handleEdit = (student) => {
     setEditingStudent(student)
-    setValue('name', student.name || '')
+    const parts = String(student.name || '').trim().split(/\s+/)
+    setValue('firstName', parts[0] || '')
+    setValue('middleName', parts.length > 2 ? parts.slice(1, -1).join(' ') : '')
+    setValue('lastName', parts.length > 1 ? parts[parts.length - 1] : '')
     setValue('email', student.user?.email || '')
     setValue('rollNumber', student.rollNo || '')
     setValue('class', student.grade || '')
+    setValue('section', student.section || '')
     // Handle subjects array - convert from JSON if stored as array
     let studentSubjects = []
     if (student.subjects) {
@@ -236,10 +320,27 @@ const AdminStudents = () => {
     }
     setValue('subjects', studentSubjects)
     setValue('gender', student.gender || '')
-    setValue('phone', student.phone || '')
+    // Attempt to split existing phone into code and number; fallback to number only
+    const splitPhone = (p) => {
+      const s = String(p || '')
+      if (s.startsWith('+')) {
+        const match = s.match(/^(\+\d{1,3})(.*)$/)
+        return match ? { code: match[1], num: match[2].trim() } : { code: '+91', num: s }
+      }
+      return { code: '+91', num: s }
+    }
+    const phoneParts = splitPhone(student.phone)
+    setValue('phoneCode', countryCodes.includes(phoneParts.code) ? phoneParts.code : '+91')
+    setValue('phone', phoneParts.num)
     setValue('address', student.address || '')
     setValue('parentName', student.parentName || '')
-    setValue('parentPhone', student.parentPhone || '')
+    const pParts = splitPhone(student.parentPhone)
+    setValue('parentPhoneCode', countryCodes.includes(pParts.code) ? pParts.code : '+91')
+    setValue('parentPhone', pParts.num)
+    setValue('guardianName', student.guardianName || '')
+    const gParts = splitPhone(student.guardianPhone)
+    setValue('guardianPhoneCode', countryCodes.includes(gParts.code) ? gParts.code : '+91')
+    setValue('guardianPhone', gParts.num)
     setValue('dateOfBirth', student.dateOfBirth ? new Date(student.dateOfBirth).toISOString().split('T')[0] : '')
     setIsFormOpen(true)
   }
@@ -295,10 +396,13 @@ const AdminStudents = () => {
             console.log('Add Student button clicked')
             setEditingStudent(null) // Ensure we're in add mode, not edit mode
             reset({
-              name: '',
+              firstName: '',
+              middleName: '',
+              lastName: '',
               email: '',
               password: '',
               class: '',
+              section: '',
               rollNumber: '',
               subjects: [],
               gender: '',
@@ -391,15 +495,53 @@ const AdminStudents = () => {
             <div className="sm:w-48">
               <select
                 value={selectedClass}
-                onChange={(e) => setSelectedClass(e.target.value)}
-                className="w-full p-2 border border-gray-300 rounded-md"
+                onChange={(e) => {
+                  setSelectedClass(e.target.value)
+                  setSelectedSection('all') // Reset section filter when class changes
+                }}
+                className="w-full p-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
-                <option value="all">All Classes</option>
-                {classes.map(cls => (
-                  <option key={cls} value={cls}>{cls}</option>
-                ))}
+                <option value="all">All Classes ({students.length})</option>
+                {registeredClasses.length > 0 ? (
+                  registeredClasses.map(cls => {
+                    const classCount = students.filter(s => (s.grade === cls || s.class === cls)).length
+                    return (
+                      <option key={cls} value={cls}>
+                        Class {cls} ({classCount})
+                      </option>
+                    )
+                  })
+                ) : (
+                  classes.map(cls => (
+                  <option key={cls} value={cls}>Class {cls}</option>
+                  ))
+                )}
               </select>
             </div>
+            {availableSections.length > 0 && (
+              <div className="sm:w-48">
+                <select
+                  value={selectedSection}
+                  onChange={(e) => setSelectedSection(e.target.value)}
+                  className="w-full p-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="all">All Sections</option>
+                  {availableSections.map(sec => {
+                    let sectionCount = students.filter(s => s.section === sec).length
+                    if (selectedClass !== 'all') {
+                      sectionCount = students.filter(s => 
+                        s.section === sec && (s.grade === selectedClass || s.class === selectedClass)
+                      ).length
+                    }
+                    return (
+                      <option key={sec} value={sec}>
+                        Section {sec} ({sectionCount})
+                      </option>
+                    )
+                  })}
+                </select>
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -453,18 +595,43 @@ const AdminStudents = () => {
               }
             })} className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div>
+                    <Label htmlFor="firstName">First Name *</Label>
+                    <Input
+                      id="firstName"
+                      name="firstName"
+                      {...register('firstName')}
+                      placeholder="First name"
+                      className={errors.firstName ? 'border-red-500' : ''}
+                    />
+                    {errors.firstName && (
+                      <p className="text-sm text-red-500 mt-1">{errors.firstName.message}</p>
+                    )}
+                  </div>
+                  <div>
+                    <Label htmlFor="middleName">Middle Name</Label>
+                    <Input
+                      id="middleName"
+                      name="middleName"
+                      {...register('middleName')}
+                      placeholder="Middle name (optional)"
+                      className={errors.middleName ? 'border-red-500' : ''}
+                    />
+                  </div>
                 <div>
-                  <Label htmlFor="name">Full Name *</Label>
+                    <Label htmlFor="lastName">Last Name *</Label>
                   <Input
-                    id="name"
-                    name="name"
-                    {...register('name')}
-                    placeholder="Enter student's full name"
-                    className={errors.name ? 'border-red-500' : ''}
+                      id="lastName"
+                      name="lastName"
+                      {...register('lastName')}
+                      placeholder="Last name"
+                      className={errors.lastName ? 'border-red-500' : ''}
                   />
-                  {errors.name && (
-                    <p className="text-sm text-red-500 mt-1">{errors.name.message}</p>
+                    {errors.lastName && (
+                      <p className="text-sm text-red-500 mt-1">{errors.lastName.message}</p>
                   )}
+                  </div>
                 </div>
 
                 <div>
@@ -506,11 +673,29 @@ const AdminStudents = () => {
                   >
                     <option value="">Select Class</option>
                     {classes.map(cls => (
-                      <option key={cls} value={cls}>{cls}</option>
+                      <option key={cls} value={cls}>Class {cls}</option>
                     ))}
                   </select>
                   {errors.class && (
                     <p className="text-sm text-red-500 mt-1">{errors.class.message}</p>
+                  )}
+                </div>
+
+                <div>
+                  <Label htmlFor="section">Section</Label>
+                  <select
+                    id="section"
+                    name="section"
+                    {...register('section')}
+                    className={`w-full p-2 border rounded-md ${errors.section ? 'border-red-500' : 'border-gray-300'}`}
+                  >
+                    <option value="">Select Section</option>
+                    {sections.map(sec => (
+                      <option key={sec} value={sec}>Section {sec}</option>
+                    ))}
+                  </select>
+                  {errors.section && (
+                    <p className="text-sm text-red-500 mt-1">{errors.section.message}</p>
                   )}
                 </div>
 
@@ -526,6 +711,24 @@ const AdminStudents = () => {
                   {errors.rollNumber && (
                     <p className="text-sm text-red-500 mt-1">{errors.rollNumber.message}</p>
                   )}
+                </div>
+
+                <div>
+                  <Label htmlFor="admissionNumber">Admission Number</Label>
+                  <Input
+                    id="admissionNumber"
+                    {...register('admissionNumber')}
+                    placeholder="Enter admission number"
+                  />
+                </div>
+
+                <div>
+                  <Label htmlFor="registrationNumber">Registration Number</Label>
+                  <Input
+                    id="registrationNumber"
+                    {...register('registrationNumber')}
+                    placeholder="Enter registration number"
+                  />
                 </div>
 
                 <div className="md:col-span-2">
@@ -575,11 +778,23 @@ const AdminStudents = () => {
 
                 <div>
                   <Label htmlFor="phone">Phone</Label>
+                  <div className="flex">
+                    <select
+                      {...register('phoneCode')}
+                      className="p-2 border border-r-0 rounded-l-md bg-white"
+                      defaultValue="+91"
+                    >
+                      {countryCodes.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
                   <Input
                     id="phone"
                     {...register('phone')}
-                    className={errors.phone ? 'border-red-500' : ''}
+                      className={`rounded-l-none ${errors.phone ? 'border-red-500' : ''}`}
+                      placeholder="Enter phone number"
                   />
+                  </div>
                   {errors.phone && (
                     <p className="text-sm text-red-500 mt-1">{errors.phone.message}</p>
                   )}
@@ -624,13 +839,62 @@ const AdminStudents = () => {
 
                 <div>
                   <Label htmlFor="parentPhone">Parent Phone</Label>
+                  <div className="flex">
+                    <select
+                      {...register('parentPhoneCode')}
+                      className="p-2 border border-r-0 rounded-l-md bg-white"
+                      defaultValue="+91"
+                    >
+                      {countryCodes.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
                   <Input
                     id="parentPhone"
                     {...register('parentPhone')}
-                    className={errors.parentPhone ? 'border-red-500' : ''}
+                      className={`rounded-l-none ${errors.parentPhone ? 'border-red-500' : ''}`}
+                      placeholder="Enter phone number"
                   />
+                  </div>
                   {errors.parentPhone && (
                     <p className="text-sm text-red-500 mt-1">{errors.parentPhone.message}</p>
+                  )}
+                </div>
+
+                <div>
+                  <Label htmlFor="guardianName">Guardian Name</Label>
+                  <Input
+                    id="guardianName"
+                    {...register('guardianName')}
+                    placeholder="If different from parent"
+                    className={errors.guardianName ? 'border-red-500' : ''}
+                  />
+                  {errors.guardianName && (
+                    <p className="text-sm text-red-500 mt-1">{errors.guardianName.message}</p>
+                  )}
+                </div>
+
+                <div>
+                  <Label htmlFor="guardianPhone">Guardian Phone</Label>
+                  <div className="flex">
+                    <select
+                      {...register('guardianPhoneCode')}
+                      className="p-2 border border-r-0 rounded-l-md bg-white"
+                      defaultValue="+91"
+                    >
+                      {countryCodes.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                    <Input
+                      id="guardianPhone"
+                      {...register('guardianPhone')}
+                      placeholder="Alternate contact"
+                      className={`rounded-l-none ${errors.guardianPhone ? 'border-red-500' : ''}`}
+                    />
+                  </div>
+                  {errors.guardianPhone && (
+                    <p className="text-sm text-red-500 mt-1">{errors.guardianPhone.message}</p>
                   )}
                 </div>
               </div>
@@ -687,7 +951,10 @@ const AdminStudents = () => {
                           <p className="text-sm text-gray-600">DOB: {student.dateOfBirth ? formatDate(student.dateOfBirth) : 'N/A'}</p>
                         </div>
                       </td>
-                      <td className="p-3 font-medium">{student.grade || 'N/A'}</td>
+                      <td className="p-3 font-medium">
+                        {student.grade || student.class || 'N/A'}
+                        {student.section && ` - ${student.section}`}
+                      </td>
                       <td className="p-3">{student.rollNo || 'N/A'}</td>
                       <td className="p-3">{student.gender || 'N/A'}</td>
                       <td className="p-3">{student.user?.email || 'N/A'}</td>

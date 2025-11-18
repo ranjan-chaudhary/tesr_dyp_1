@@ -121,7 +121,7 @@ const Myfees = () => {
       <div className="p-6">
         <div className="flex items-center space-x-2 mb-6">
           <CreditCard className="w-6 h-6 text-primary" />
-          <h1 className="text-2xl font-bold">My Fees</h1>
+          <h1 className="text-2xl font-bold text-foreground">My Fees</h1>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
           {[1, 2, 3].map((i) => (
@@ -145,7 +145,7 @@ const Myfees = () => {
     <div className="p-6">
       <div className="flex items-center space-x-2 mb-6">
         <CreditCard className="w-6 h-6 text-primary" />
-        <h1 className="text-2xl font-bold">My Fees</h1>
+        <h1 className="text-2xl font-bold text-foreground">My Fees</h1>
       </div>
 
       {/* Summary Cards */}

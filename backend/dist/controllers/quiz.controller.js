@@ -20,72 +20,87 @@ class QuizController {
             console.log("[generateFromNotes] User exists:", !!user);
             console.log("[generateFromNotes] User role from DB:", user?.role);
             // Map User -> Teacher (Quiz.teacherId references Teacher.id)
-            let teacher = await prisma_1.prisma.teacher.findUnique({
-                where: { userId: authedUserId },
-            });
-            console.log("[generateFromNotes] Teacher found:", !!teacher);
-            console.log("[generateFromNotes] Teacher ID:", teacher?.id);
-            if (!teacher) {
-                console.log("[generateFromNotes] No teacher record found for user:", authedUserId);
-                console.log("[generateFromNotes] User role is:", user?.role);
-                // If user role is TEACHER but no teacher record exists, create one
-                if (user?.role?.toUpperCase() === 'TEACHER') {
-                    console.log("[generateFromNotes] Creating missing teacher record for user:", authedUserId);
-                    try {
-                        teacher = await prisma_1.prisma.teacher.create({
-                            data: {
-                                userId: authedUserId,
-                                name: user.name || 'Teacher',
-                                email: user.email || '',
-                                department: 'General', // Default department
-                            },
-                        });
-                        console.log("[generateFromNotes] Created teacher record:", teacher.id);
-                    }
-                    catch (createError) {
-                        console.log("[generateFromNotes] Failed to create teacher record:", createError);
-                        return res.status(403).json({ success: false, message: "Only teachers can generate quizzes" });
-                    }
-                }
-                else {
-                    return res.status(403).json({ success: false, message: "Only teachers can generate quizzes" });
-                }
+            // Use upsert to ensure we always use the same teacher record
+            // Allow both TEACHER and ADMIN roles to generate quizzes
+            const userRole = user?.role?.toUpperCase();
+            if (userRole !== 'TEACHER' && userRole !== 'ADMIN') {
+                return res.status(403).json({ success: false, message: "Only teachers and admins can generate quizzes" });
             }
-            const { title, subject, class: classLevel, difficulty, timer, numberOfQuestions, questionTypes, studyMaterial, materialId, materialTitle, startDateTime, endDateTime, notesId, studyMaterialId, } = req.body;
+            // Always use upsert to ensure we get the same teacher record
+            let teacher;
+            try {
+                teacher = await prisma_1.prisma.teacher.upsert({
+                    where: { userId: authedUserId },
+                    update: {
+                        // Update name/email if they've changed
+                        name: user.name || undefined,
+                        email: user.email || undefined,
+                    },
+                    create: {
+                        userId: authedUserId,
+                        name: user.name || 'Teacher',
+                        email: user.email || '',
+                        department: 'General', // Default department
+                    },
+                });
+                console.log("[generateFromNotes] Teacher record ID:", teacher.id);
+            }
+            catch (upsertError) {
+                // If upsert fails (e.g., no unique constraint), try findFirst as fallback
+                console.log("[generateFromNotes] Upsert failed, trying findFirst:", upsertError?.message);
+                teacher = await prisma_1.prisma.teacher.findFirst({
+                    where: { userId: authedUserId },
+                });
+                if (!teacher) {
+                    console.log("[generateFromNotes] No teacher record found, creating new one");
+                    teacher = await prisma_1.prisma.teacher.create({
+                        data: {
+                            userId: authedUserId,
+                            name: user.name || 'Teacher',
+                            email: user.email || '',
+                            department: 'General',
+                        },
+                    });
+                }
+                console.log("[generateFromNotes] Teacher record ID (fallback):", teacher.id);
+            }
+            let { title, subject, class: classLevel, difficulty, timer, numberOfQuestions, questionTypes, studyMaterial, materialId, materialTitle, startDateTime, endDateTime, notesId, studyMaterialId, } = req.body;
+            // Default/normalize optional fields to reduce client-side 400s
+            subject = subject || 'General';
+            classLevel = classLevel || '10A';
+            difficulty = difficulty || 'medium';
+            timer = Number.isFinite(Number(timer)) ? Number(timer) : 30;
+            numberOfQuestions = Number.isFinite(Number(numberOfQuestions)) ? Number(numberOfQuestions) : 10;
+            questionTypes = questionTypes || { multipleChoice: true, trueFalse: true, shortAnswer: false };
+            if (!startDateTime || !endDateTime) {
+                const now = new Date();
+                const start = new Date(now.getTime() + 60 * 60 * 1000); // +1h from now
+                const end = new Date(start.getTime() + 60 * 60 * 1000); // +2h from now
+                startDateTime = start.toISOString();
+                endDateTime = end.toISOString();
+            }
             const rawFinalMaterialId = notesId || materialId || studyMaterialId || null;
             const finalMaterialId = rawFinalMaterialId ? String(rawFinalMaterialId).trim() : null;
-            const missingFields = [];
-            if (!title)
-                missingFields.push("title");
-            if (!subject)
-                missingFields.push("subject");
-            if (!classLevel)
-                missingFields.push("class");
-            if (missingFields.length > 0) {
-                return res.status(400).json({
-                    success: false,
-                    message: `Missing required fields: ${missingFields.join(", ")}`,
-                });
+            // Title is the only strongly required field; if missing, derive a default
+            if (!title || String(title).trim().length === 0) {
+                title = materialTitle || 'Auto Quiz';
             }
-            if (!startDateTime || !endDateTime) {
-                return res.status(400).json({
-                    success: false,
-                    message: "Missing required fields: startDateTime, endDateTime",
-                });
+            // startDateTime/endDateTime ensured above
+            let startDate = new Date(startDateTime);
+            let endDate = new Date(endDateTime);
+            // Coerce invalid dates to now+1h and +2h
+            if (isNaN(startDate.getTime())) {
+                startDate = new Date(Date.now() + 60 * 60 * 1000);
+                startDateTime = startDate.toISOString();
             }
-            const startDate = new Date(startDateTime);
-            const endDate = new Date(endDateTime);
-            if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
-                return res.status(400).json({
-                    success: false,
-                    message: "Invalid date format for startDateTime or endDateTime. Use an ISO timestamp.",
-                });
+            if (isNaN(endDate.getTime())) {
+                endDate = new Date(startDate.getTime() + 60 * 60 * 1000);
+                endDateTime = endDate.toISOString();
             }
-            if (startDate >= endDate) {
-                return res.status(400).json({
-                    success: false,
-                    message: "endDateTime must be after startDateTime",
-                });
+            // Ensure end is after start by at least 30 minutes
+            if (endDate <= startDate) {
+                endDate = new Date(startDate.getTime() + 30 * 60 * 1000);
+                endDateTime = endDate.toISOString();
             }
             let resolvedMaterial = null;
             if (finalMaterialId) {
@@ -191,7 +206,7 @@ class QuizController {
                                 teacherId: teacher.id,
                                 startDateTime: new Date(quizPayload.startDateTime),
                                 endDateTime: new Date(quizPayload.endDateTime),
-                                status: "draft", // <- use valid enum
+                                status: "generated", // Use valid enum value (generated|published|archived)
                                 questions: mappedQuestions,
                                 rawOutput: parseResult.raw ?? possibleRaw,
                                 materialId: quizPayload.materialId ?? null,
@@ -314,35 +329,45 @@ class QuizController {
             const user = await prisma_1.prisma.user.findUnique({ where: { id: authedUserId } });
             console.log("[publishQuiz] User exists:", !!user);
             console.log("[publishQuiz] User role from DB:", user?.role);
-            let teacher = await prisma_1.prisma.teacher.findUnique({ where: { userId: authedUserId } });
-            console.log("[publishQuiz] Teacher found:", !!teacher);
-            console.log("[publishQuiz] Teacher ID:", teacher?.id);
-            if (!teacher) {
-                console.log("[publishQuiz] No teacher record found for user:", authedUserId);
-                console.log("[publishQuiz] User role is:", user?.role);
-                // If user role is TEACHER but no teacher record exists, create one
-                if (user?.role?.toUpperCase() === 'TEACHER') {
-                    console.log("[publishQuiz] Creating missing teacher record for user:", authedUserId);
-                    try {
-                        teacher = await prisma_1.prisma.teacher.create({
-                            data: {
-                                userId: authedUserId,
-                                name: user.name || 'Teacher',
-                                email: user.email || '',
-                                department: 'General', // Default department
-                            },
-                        });
-                        console.log("[publishQuiz] Created teacher record:", teacher.id);
-                    }
-                    catch (createError) {
-                        console.log("[publishQuiz] Failed to create teacher record:", createError);
-                        return res.status(403).json({ success: false, message: "Only teachers can publish quizzes" });
-                    }
-                }
-                else {
-                    return res.status(403).json({ success: false, message: "Only teachers can publish quizzes" });
-                }
+            // Use upsert to ensure we always use the same teacher record (consistent with generateFromNotes and getMyQuizzes)
+            let teacher;
+            try {
+                teacher = await prisma_1.prisma.teacher.upsert({
+                    where: { userId: authedUserId },
+                    update: {
+                        // Update name/email if they've changed
+                        name: user.name || undefined,
+                        email: user.email || undefined,
+                    },
+                    create: {
+                        userId: authedUserId,
+                        name: user.name || 'Teacher',
+                        email: user.email || '',
+                        department: 'General', // Default department
+                    },
+                });
+                console.log("[publishQuiz] Teacher record ID:", teacher.id);
             }
+            catch (upsertError) {
+                // If upsert fails (e.g., no unique constraint), try findFirst as fallback
+                console.log("[publishQuiz] Upsert failed, trying findFirst:", upsertError?.message);
+                teacher = await prisma_1.prisma.teacher.findFirst({
+                    where: { userId: authedUserId },
+                });
+                if (!teacher) {
+                    console.log("[publishQuiz] No teacher record found, creating new one");
+                    teacher = await prisma_1.prisma.teacher.create({
+                        data: {
+                            userId: authedUserId,
+                            name: user.name || 'Teacher',
+                            email: user.email || '',
+                            department: 'General',
+                        },
+                    });
+                }
+                console.log("[publishQuiz] Teacher record ID (fallback):", teacher.id);
+            }
+            console.log("[publishQuiz] Using teacher ID:", teacher.id);
             const { quizId } = req.params;
             if (!quizId)
                 return res.status(400).json({ success: false, message: "Quiz ID is required" });
@@ -434,33 +459,68 @@ class QuizController {
             if (!authedUserId) {
                 return res.status(401).json({ success: false, message: "Unauthorized" });
             }
+            console.log("[getMyQuizzes] User ID:", authedUserId);
             // Check if user exists first
             const user = await prisma_1.prisma.user.findUnique({ where: { id: authedUserId } });
-            let teacher = await prisma_1.prisma.teacher.findUnique({
-                where: { userId: authedUserId },
-            });
-            if (!teacher) {
-                // If user role is TEACHER but no teacher record exists, create one
-                if (user?.role?.toUpperCase() === 'TEACHER') {
-                    try {
-                        teacher = await prisma_1.prisma.teacher.create({
-                            data: {
-                                userId: authedUserId,
-                                name: user.name || 'Teacher',
-                                email: user.email || '',
-                                department: 'General', // Default department
-                            },
-                        });
-                    }
-                    catch (createError) {
-                        return res.status(403).json({ success: false, message: "Only teachers can access this endpoint" });
-                    }
-                }
-                else {
-                    return res.status(403).json({ success: false, message: "Only teachers can access this endpoint" });
-                }
+            console.log("[getMyQuizzes] User exists:", !!user);
+            console.log("[getMyQuizzes] User role:", user?.role);
+            // Allow both TEACHER and ADMIN roles to access quizzes
+            const userRole = user?.role?.toUpperCase();
+            if (userRole !== 'TEACHER' && userRole !== 'ADMIN') {
+                return res.status(403).json({ success: false, message: "Only teachers and admins can access this endpoint" });
             }
+            // Always use upsert to ensure we get the same teacher record
+            let teacher;
+            try {
+                teacher = await prisma_1.prisma.teacher.upsert({
+                    where: { userId: authedUserId },
+                    update: {
+                        // Update name/email if they've changed
+                        name: user.name || undefined,
+                        email: user.email || undefined,
+                    },
+                    create: {
+                        userId: authedUserId,
+                        name: user.name || 'Teacher',
+                        email: user.email || '',
+                        department: 'General', // Default department
+                    },
+                });
+                console.log("[getMyQuizzes] Teacher record ID:", teacher.id);
+            }
+            catch (upsertError) {
+                // If upsert fails (e.g., no unique constraint), try findFirst as fallback
+                console.log("[getMyQuizzes] Upsert failed, trying findFirst:", upsertError?.message);
+                teacher = await prisma_1.prisma.teacher.findFirst({
+                    where: { userId: authedUserId },
+                });
+                if (!teacher) {
+                    console.log("[getMyQuizzes] No teacher record found, creating new one");
+                    teacher = await prisma_1.prisma.teacher.create({
+                        data: {
+                            userId: authedUserId,
+                            name: user.name || 'Teacher',
+                            email: user.email || '',
+                            department: 'General',
+                        },
+                    });
+                }
+                console.log("[getMyQuizzes] Teacher record ID (fallback):", teacher.id);
+            }
+            console.log("[getMyQuizzes] Using teacher ID:", teacher.id);
+            console.log("[getMyQuizzes] Fetching quizzes for teacher:", teacher.id);
+            // Also log all quizzes in the database to help debug
+            const allQuizzes = await prisma_1.prisma.quiz.findMany({
+                select: { id: true, title: true, teacherId: true, createdAt: true }
+            });
+            console.log("[getMyQuizzes] Total quizzes in database:", allQuizzes.length);
+            console.log("[getMyQuizzes] All quiz teacherIds:", allQuizzes.map((q) => ({ id: q.id, teacherId: q.teacherId, title: q.title })));
             const quizzes = await quiz_service_1.quizService.getTeacherQuizzes(teacher.id);
+            console.log("[getMyQuizzes] Found quizzes for teacher", teacher.id, ":", quizzes.length);
+            if (quizzes.length === 0 && allQuizzes.length > 0) {
+                console.warn("[getMyQuizzes] WARNING: No quizzes found for teacher", teacher.id, "but", allQuizzes.length, "quizzes exist in database");
+                console.warn("[getMyQuizzes] Teacher IDs in quizzes:", [...new Set(allQuizzes.map((q) => q.teacherId))]);
+            }
             return res.json({
                 success: true,
                 data: quizzes,
@@ -470,6 +530,7 @@ class QuizController {
         catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             logger_1.logger.error("[getMyQuizzes] error", { message });
+            console.error("[getMyQuizzes] Error details:", error);
             return res.status(400).json({ success: false, message });
         }
     }

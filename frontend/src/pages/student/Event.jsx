@@ -1,62 +1,43 @@
 import { useState, useEffect } from 'react'
 import { Card } from '@/components/ui/card'
 import { CalendarDays, MapPin, Clock, Users } from 'lucide-react'
+import { eventsAPI } from '@/services/api'
 
 const Event = () => {
   const [events, setEvents] = useState([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    // Simulate API call
-    setTimeout(() => {
-      setEvents([
-        {
-          id: 1,
-          title: 'Annual Science Fair',
-          description: 'Showcase your innovative projects and compete with fellow students in various science categories.',
-          date: '2024-03-20',
-          time: '09:00 AM - 05:00 PM',
-          location: 'Main Auditorium',
-          category: 'Academic',
-          status: 'upcoming',
-          participants: 150
-        },
-        {
-          id: 2,
-          title: 'Cultural Festival',
-          description: 'A celebration of diverse cultures with performances, food stalls, and traditional displays.',
-          date: '2024-03-25',
-          time: '10:00 AM - 08:00 PM',
-          location: 'Campus Ground',
-          category: 'Cultural',
-          status: 'upcoming',
-          participants: 300
-        },
-        {
-          id: 3,
-          title: 'Career Guidance Workshop',
-          description: 'Interactive session with industry experts to help you plan your career path.',
-          date: '2024-03-15',
-          time: '02:00 PM - 04:00 PM',
-          location: 'Conference Hall',
-          category: 'Career',
-          status: 'upcoming',
-          participants: 80
-        },
-        {
-          id: 4,
-          title: 'Sports Tournament',
-          description: 'Annual inter-department sports competition featuring cricket, football, and basketball.',
-          date: '2024-02-28',
-          time: '08:00 AM - 06:00 PM',
-          location: 'Sports Complex',
-          category: 'Sports',
-          status: 'completed',
-          participants: 200
-        }
-      ])
-      setLoading(false)
-    }, 1000)
+    const load = async () => {
+      try {
+        const todayIso = new Date().toISOString().slice(0,10)
+        const res = await eventsAPI.getAll({ after: todayIso })
+        const raw = Array.isArray(res?.data?.data) ? res.data.data : (Array.isArray(res?.data) ? res.data : [])
+        const mapped = (raw || []).map(e => {
+          const dateStr = e.date || e.createdAt
+          const dateObj = dateStr ? new Date(dateStr) : new Date()
+          const now = new Date()
+          const status = dateObj >= new Date(now.getFullYear(), now.getMonth(), now.getDate()) ? 'upcoming' : 'completed'
+          return {
+            id: e.id,
+            title: e.title,
+            description: e.description || '',
+            date: dateObj.toISOString(),
+            time: [e.startTime, e.endTime].filter(Boolean).join(' - '),
+            location: e.location || 'Campus',
+            category: 'Academic',
+            status,
+            participants: 0
+          }
+        })
+        setEvents(mapped)
+      } catch {
+        setEvents([])
+      } finally {
+        setLoading(false)
+      }
+    }
+    load()
   }, [])
 
   const getCategoryColor = (category) => {

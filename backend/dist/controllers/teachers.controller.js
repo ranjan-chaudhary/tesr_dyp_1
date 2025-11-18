@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.deleteTeacher = exports.updateTeacher = exports.createTeacher = exports.getTeacher = exports.getMyStudents = exports.listTeachers = void 0;
+exports.deleteTeacher = exports.updateTeacher = exports.createTeacher = exports.getMyClasses = exports.getTeacher = exports.getMyStudents = exports.listTeachers = void 0;
 const prisma_1 = require("../db/prisma");
 const bcrypt_1 = __importDefault(require("bcrypt"));
 const http_errors_1 = __importDefault(require("http-errors"));
@@ -32,26 +32,28 @@ const getMyStudents = async (req, res, next) => {
         // Accept either Teacher.id or User.id for convenience
         let teacher = await prisma_1.prisma.teacher.findUnique({
             where: { id: teacherParam },
-            select: { id: true, userId: true, department: true }
+            select: { id: true, userId: true, department: true, subjects: true }
         });
         if (!teacher) {
             teacher = await prisma_1.prisma.teacher.findUnique({
                 where: { userId: teacherParam },
-                select: { id: true, userId: true, department: true }
+                select: { id: true, userId: true, department: true, subjects: true }
             });
         }
         if (!teacher) {
             return next((0, http_errors_1.default)(404, "Teacher not found"));
         }
-        // Show all students (students study all subjects; teacher teaches one)
-        const whereClause = {
-            user: {
-                role: "STUDENT"
-            }
-        };
-        // Get students taking the same subject as the teacher (or all students if no department set)
-        const students = await prisma_1.prisma.student.findMany({
-            where: whereClause,
+        // Get teacher's assigned subjects
+        const teacherSubjects = teacher.subjects
+            ? (Array.isArray(teacher.subjects) ? teacher.subjects : JSON.parse(teacher.subjects))
+            : (teacher.department ? [teacher.department] : []);
+        // Get all students first
+        const allStudents = await prisma_1.prisma.student.findMany({
+            where: {
+                user: {
+                    role: "STUDENT"
+                }
+            },
             include: {
                 user: true,
                 Attendance: {
@@ -65,7 +67,23 @@ const getMyStudents = async (req, res, next) => {
             },
             orderBy: { createdAt: "desc" },
         });
-        res.json({ success: true, data: students });
+        // Filter students by teacher's subjects in JavaScript (SQLite doesn't support JSON array queries well)
+        let filteredStudents = allStudents;
+        if (teacherSubjects.length > 0) {
+            filteredStudents = allStudents.filter(student => {
+                // Check if student has subjects array
+                if (student.subjects) {
+                    const studentSubjects = Array.isArray(student.subjects)
+                        ? student.subjects
+                        : JSON.parse(student.subjects);
+                    // Check if any of teacher's subjects match student's subjects
+                    return studentSubjects.some((s) => teacherSubjects.includes(s));
+                }
+                // Fallback to single subject field (backward compatibility)
+                return teacherSubjects.includes(student.subject || '');
+            });
+        }
+        res.json({ success: true, data: filteredStudents });
     }
     catch (err) {
         next(err);
@@ -93,15 +111,62 @@ const getTeacher = async (req, res, next) => {
 };
 exports.getTeacher = getTeacher;
 /**
+ * Get classes assigned to the currently authenticated teacher.
+ */
+const getMyClasses = async (req, res, next) => {
+    try {
+        if (!req.user?.id)
+            return next((0, http_errors_1.default)(401, "Not authenticated"));
+        // Find Teacher by userId first, fallback to id if necessary
+        const teacher = await prisma_1.prisma.teacher.findFirst({
+            where: {
+                OR: [
+                    { userId: req.user.id },
+                    { id: req.user.id }
+                ]
+            },
+            select: { id: true, userId: true },
+        });
+        if (!teacher) {
+            return next((0, http_errors_1.default)(404, "Teacher profile not found"));
+        }
+        const assignments = await prisma_1.prisma.classTeacher.findMany({
+            where: { teacherId: teacher.id },
+            include: {
+                class: {
+                    include: {
+                        students: {
+                            include: {
+                                user: {
+                                    select: { id: true, name: true, email: true }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        res.json({ success: true, data: assignments });
+    }
+    catch (err) {
+        next(err);
+    }
+};
+exports.getMyClasses = getMyClasses;
+/**
  * Create a new teacher and associated user
  */
 const createTeacher = async (req, res, next) => {
     try {
-        const { email, password, name, subject, phone, address, qualification, experience } = req.body;
-        if (!email || !password || !name || !subject) {
+        const { email, password, name, subject, subjects, classes, gender, phone, address, qualification, experience } = req.body;
+        // Handle both single subject (backward compatibility) and subjects array
+        const subjectsArray = Array.isArray(subjects) ? subjects : (subject ? [subject] : []);
+        // Handle classes array
+        const classesArray = Array.isArray(classes) ? classes : [];
+        if (!email || !password || !name || subjectsArray.length === 0) {
             return res.status(400).json({
                 success: false,
-                message: "Missing required fields: email, password, name, subject",
+                message: "Missing required fields: email, password, name, and at least one subject",
             });
         }
         const existingUser = await prisma_1.prisma.user.findUnique({ where: { email } });
@@ -121,7 +186,10 @@ const createTeacher = async (req, res, next) => {
             data: {
                 userId: user.id,
                 name: user.name,
-                department: subject, // Map subject to department
+                department: subjectsArray[0] || null, // Keep first subject for backward compatibility
+                subjects: subjectsArray.length > 0 ? subjectsArray : null,
+                classes: classesArray.length > 0 ? classesArray : null,
+                gender: gender || null,
                 phone: phone || null,
                 address: address || null,
                 qualification: qualification || null,
@@ -146,7 +214,11 @@ exports.createTeacher = createTeacher;
 const updateTeacher = async (req, res, next) => {
     try {
         const id = req.params.id;
-        const { email, name, subject, phone, address, qualification, experience } = req.body;
+        const { email, name, subject, subjects, classes, gender, phone, address, qualification, experience } = req.body;
+        // Handle both single subject (backward compatibility) and subjects array
+        const subjectsArray = Array.isArray(subjects) ? subjects : (subject ? [subject] : undefined);
+        // Handle classes array
+        const classesArray = Array.isArray(classes) ? classes : undefined;
         const existing = await prisma_1.prisma.teacher.findUnique({
             where: { id },
             include: { user: true }
@@ -178,6 +250,9 @@ const updateTeacher = async (req, res, next) => {
             where: { id },
             data: {
                 department: subject ?? existing.department,
+                subjects: subjectsArray !== undefined ? (subjectsArray.length > 0 ? subjectsArray : null) : existing.subjects,
+                classes: classesArray !== undefined ? (classesArray.length > 0 ? classesArray : null) : existing.classes,
+                gender: gender !== undefined ? gender : existing.gender,
                 phone: phone ?? existing.phone,
                 address: address ?? existing.address,
                 qualification: qualification ?? existing.qualification,
@@ -203,10 +278,15 @@ const deleteTeacher = async (req, res, next) => {
             return next((0, http_errors_1.default)(404, "Teacher not found"));
         }
         // Manually remove dependent records that do not have onDelete: Cascade
+        // 1) Notes uploaded by this teacher
         await prisma_1.prisma.note.deleteMany({ where: { uploaderId: id } });
+        // 2) Exams created by this teacher
         await prisma_1.prisma.exam.deleteMany({ where: { createdById: id } });
+        // 3) Study materials (already cascade in schema, but double-safe)
         await prisma_1.prisma.studyMaterial.deleteMany({ where: { teacherId: id } });
+        // 4) Quizzes (schema has cascade, but double-safe)
         await prisma_1.prisma.quiz.deleteMany({ where: { teacherId: id } });
+        // Now delete teacher and linked user
         await prisma_1.prisma.teacher.delete({ where: { id } });
         await prisma_1.prisma.user.delete({ where: { id: teacher.userId } });
         res.json({ success: true, message: "Teacher deleted successfully" });

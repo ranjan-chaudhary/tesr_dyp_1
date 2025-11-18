@@ -1,0 +1,17 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const auth_middleware_1 = require("../middlewares/auth.middleware");
+const timetable_controller_1 = require("../controllers/timetable.controller");
+const router = (0, express_1.Router)();
+router.use(auth_middleware_1.requireAuth);
+router.get("/teacher/me", (0, auth_middleware_1.requireRole)(["TEACHER", "ADMIN"]), timetable_controller_1.getTeacherTimetableHandler);
+router.get("/student/me", (0, auth_middleware_1.requireRole)(["STUDENT", "ADMIN"]), timetable_controller_1.getStudentTimetableHandler);
+router.get("/manual", (0, auth_middleware_1.requireRole)(["ADMIN"]), timetable_controller_1.getManualTimetableHandler);
+router.post("/manual", (0, auth_middleware_1.requireRole)(["ADMIN"]), timetable_controller_1.saveManualTimetableHandler);
+router.get("/files", (0, auth_middleware_1.requireRole)(["ADMIN"]), timetable_controller_1.getTimetableFilesHandler);
+router.post("/upload", (0, auth_middleware_1.requireRole)(["ADMIN"]), timetable_controller_1.uploadTimetableFileHandler);
+router.get("/classes", (0, auth_middleware_1.requireRole)(["ADMIN"]), timetable_controller_1.listTimetableClasses);
+router.get("/classes/:classId/sections", (0, auth_middleware_1.requireRole)(["ADMIN"]), timetable_controller_1.listTimetableSections);
+router.get("/classes/:classId/mappings", (0, auth_middleware_1.requireRole)(["ADMIN"]), timetable_controller_1.getClassTeacherSubjectMap);
+exports.default = router;

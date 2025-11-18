@@ -9,7 +9,8 @@ import { Label } from '../../components/ui/label'
 import { attendanceAPI, studentsAPI, teachersAPI } from '../../services/api'
 import { formatDate } from '../../utils/formatters'
 import socketService from '../../services/socket.service'
-import { UserCheck, Users, Calendar, Save, CheckCircle, XCircle, Edit, Eye } from 'lucide-react'
+import { UserCheck, Users, Calendar, Save, CheckCircle, XCircle, Edit, Eye, FileSpreadsheet } from 'lucide-react'
+import { parseExcelOrCsv, downloadTemplateCsv } from '../../utils/excelParser'
 
 const TeacherAttendance = () => {
   const user = useSelector(selectUser)
@@ -76,6 +77,22 @@ const TeacherAttendance = () => {
       ...prev,
       [studentId]: status
     }))
+  }
+
+  const handleMarkAllPresent = () => {
+    const allPresent = {}
+    students.forEach(student => {
+      allPresent[student.id] = 'present'
+    })
+    setAttendance(allPresent)
+  }
+
+  const handleMarkAllAbsent = () => {
+    const allAbsent = {}
+    students.forEach(student => {
+      allAbsent[student.id] = 'absent'
+    })
+    setAttendance(allAbsent)
   }
 
   const fetchAttendanceHistory = async () => {
@@ -374,6 +391,28 @@ const TeacherAttendance = () => {
                     </div>
                   </div>
                 </div>
+                <div className="flex items-center space-x-3 pb-3 border-b">
+                  <Button
+                    type="button"
+                    onClick={handleMarkAllPresent}
+                    variant="outline"
+                    className="flex items-center space-x-2 bg-green-50 hover:bg-green-100 text-green-700 border-green-300"
+                    disabled={saving}
+                  >
+                    <CheckCircle className="w-4 h-4" />
+                    <span>Mark All Present</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={handleMarkAllAbsent}
+                    variant="outline"
+                    className="flex items-center space-x-2 bg-red-50 hover:bg-red-100 text-red-700 border-red-300"
+                    disabled={saving}
+                  >
+                    <XCircle className="w-4 h-4" />
+                    <span>Mark All Absent</span>
+                  </Button>
+                </div>
                 <div className="space-y-3 max-h-96 overflow-y-auto">
                   {students.map(student => (
                     <div key={student.id} className="flex items-center justify-between p-4 bg-white border rounded-lg shadow-sm hover:shadow-md transition-shadow">
@@ -432,6 +471,102 @@ const TeacherAttendance = () => {
                       </div>
                     </div>
                   </div>
+
+                  {/* Excel/CSV Upload Section */}
+                  <Card className="bg-gray-50 mb-4">
+                    <CardHeader>
+                      <CardTitle className="text-md">Upload from Excel/CSV</CardTitle>
+                      <CardDescription>
+                        Columns supported: studentId or roll, present (true/false or 1/0 or present/absent)
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="flex flex-col md:flex-row md:items-center md:space-x-4 space-y-3 md:space-y-0">
+                        <input
+                          type="file"
+                          accept=".xlsx,.xls,.csv"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0]
+                            if (!file) return
+                            try {
+                              const rows = await parseExcelOrCsv(file)
+                              const byId = Object.fromEntries(students.map(s => [String(s.id), s]))
+                              const byRoll = Object.fromEntries(students.map(s => [String(s.rollNo || s.rollNumber || ''), s]).filter(([k]) => !!k))
+                              const nextAttendance = {}
+                              let loadedCount = 0
+                              
+                              for (const r of rows) {
+                                const sidRaw = r.studentid || r.student_id || r.id || ''
+                                const rollRaw = r.roll || r.rollno || r.roll_number || ''
+                                const presentRaw = r.present || r.status || ''
+                                
+                                // Parse present status - support multiple formats
+                                let isPresent = true // default
+                                if (presentRaw !== '') {
+                                  const presentStr = String(presentRaw).toLowerCase().trim()
+                                  isPresent = presentStr === 'true' || 
+                                            presentStr === '1' || 
+                                            presentStr === 'yes' || 
+                                            presentStr === 'present' ||
+                                            presentStr === 'p'
+                                }
+                                
+                                const match = (sidRaw && byId[String(sidRaw)]) ||
+                                            (rollRaw && byRoll[String(rollRaw)])
+                                
+                                if (match) {
+                                  nextAttendance[match.id] = isPresent ? 'present' : 'absent'
+                                  loadedCount++
+                                }
+                              }
+                              
+                              if (loadedCount === 0) {
+                                setMessage('No matching students found in the uploaded file for the selected class.')
+                                return
+                              }
+                              
+                              // Merge with existing attendance (don't overwrite students not in file)
+                              setAttendance(prev => ({
+                                ...prev,
+                                ...nextAttendance
+                              }))
+                              setMessage(`Loaded attendance for ${loadedCount} students from file`)
+                            } catch (err) {
+                              console.error('Parse error:', err)
+                              setMessage('Failed to parse file. Please use the template.')
+                            }
+                          }}
+                          className="w-full md:w-auto"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => {
+                            // Generate sample data with actual student data if available
+                            const sampleRows = students.slice(0, 3).map(s => ({
+                              studentId: s.id,
+                              roll: s.rollNo || s.rollNumber || '',
+                              present: 'true'
+                            }))
+                            
+                            // If no students, use placeholder
+                            if (sampleRows.length === 0) {
+                              sampleRows.push(
+                                { studentId: 'student_id_1', roll: '12345', present: 'true' },
+                                { studentId: 'student_id_2', roll: '12346', present: 'false' }
+                              )
+                            }
+                            
+                            downloadTemplateCsv('attendance_template.csv', ['studentId', 'roll', 'present'], sampleRows)
+                          }}
+                        >
+                          <FileSpreadsheet className="w-4 h-4 mr-2" />
+                          Download Template
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+
                   <Button
                     type="submit"
                     disabled={saving}
@@ -481,7 +616,11 @@ const TeacherAttendance = () => {
             </li>
             <li className="flex items-start space-x-2">
               <span className="text-blue-600 mt-1">•</span>
-              <span>Click "Absent" for students who are not present</span>
+              <span>Use "Mark All Present" or "Mark All Absent" for bulk actions</span>
+            </li>
+            <li className="flex items-start space-x-2">
+              <span className="text-blue-600 mt-1">•</span>
+              <span>Upload from Excel/CSV: Download template, fill in studentId/roll and present status, then upload</span>
             </li>
             <li className="flex items-start space-x-2">
               <span className="text-blue-600 mt-1">•</span>

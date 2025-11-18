@@ -18,7 +18,8 @@ import {
   Bell,
   CalendarDays,
   CreditCard,
-  GraduationCap
+  GraduationCap,
+  Table
 } from 'lucide-react'
 
 const Sidebar = ({ isOpen, onClose }) => {
@@ -44,7 +45,8 @@ const Sidebar = ({ isOpen, onClose }) => {
           { name: 'Notice', href: '/student/notice', icon: Bell },
           { name: 'Event', href: '/student/event', icon: CalendarDays },
           { name: 'Myfees', href: '/student/myfees', icon: CreditCard },
-          { name: 'Calendar', href: '/student/calendar', icon: CalendarDays }
+          { name: 'Calendar', href: '/student/calendar', icon: CalendarDays },
+          { name: 'Timetable', href: '/student/timetable', icon: Table }
         ]
       case 'teacher':
         return [
@@ -57,7 +59,8 @@ const Sidebar = ({ isOpen, onClose }) => {
           { name: 'Quiz Management', href: '/teacher/quiz-management', icon: Brain },
           { name: 'Notice', href: '/teacher/notice', icon: Bell },
           { name: 'Event', href: '/teacher/event', icon: CalendarDays },
-          { name: 'Calendar', href: '/teacher/calendar', icon: CalendarDays }
+          { name: 'Calendar', href: '/teacher/calendar', icon: CalendarDays },
+          { name: 'Timetable', href: '/teacher/timetable', icon: Table }
         ]
       case 'admin':
         return [
@@ -71,7 +74,8 @@ const Sidebar = ({ isOpen, onClose }) => {
           { name: 'Event', href: '/admin/event', icon: CalendarDays },
           { name: 'Fee Allocation', href: '/admin/fee-allocation', icon: CreditCard },
           { name: 'Student Fees', href: '/admin/student-fees', icon: CreditCard },
-          { name: 'Calendar', href: '/admin/calendar', icon: CalendarDays }
+          { name: 'Calendar', href: '/admin/calendar', icon: CalendarDays },
+          { name: 'Timetable', href: '/admin/timetable', icon: Table }
         ]
       default:
         return baseItems
@@ -96,7 +100,7 @@ const Sidebar = ({ isOpen, onClose }) => {
       
       {/* Sidebar */}
       <div className={cn(
-        "fixed inset-y-0 left-0 z-50 w-64 bg-white shadow-lg border-r transform transition-transform duration-300 ease-in-out lg:translate-x-0 lg:static lg:inset-0",
+        "fixed inset-y-0 left-0 z-50 w-64 bg-card text-card-foreground dark:bg-gray-900 shadow-lg border-r transform transition-transform duration-300 ease-in-out lg:translate-x-0 lg:static lg:inset-0",
         isOpen ? "translate-x-0" : "-translate-x-full"
       )}>
         {/* Mobile close button */}
@@ -104,7 +108,7 @@ const Sidebar = ({ isOpen, onClose }) => {
           <h2 className="text-lg font-semibold">Menu</h2>
           <button
             onClick={onClose}
-            className="p-2 rounded-md hover:bg-gray-100"
+            className="p-2 rounded-md hover:bg-gray-100 dark:hover:bg-gray-800"
           >
             <X className="w-5 h-5" />
           </button>
@@ -125,7 +129,7 @@ const Sidebar = ({ isOpen, onClose }) => {
                     'flex items-center space-x-3 px-3 py-2 rounded-md text-sm font-medium transition-colors',
                     isActive
                       ? 'bg-primary text-primary-foreground'
-                      : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
+                      : 'text-foreground hover:bg-muted hover:text-foreground dark:hover:bg-gray-800'
                   )}
                 >
                   <Icon className="w-5 h-5 flex-shrink-0" />

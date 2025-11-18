@@ -27,6 +27,7 @@ import Notice from './pages/student/Notice'
 import Event from './pages/student/Event'
 import Myfees from './pages/student/Myfees'
 import Calendar from './pages/student/Calendar'
+import StudentTimetable from './pages/student/Timetable'
 
 // Teacher Pages
 import TeacherDashboard from './pages/teacher/Dashboard'
@@ -40,6 +41,7 @@ import TeacherNotice from './pages/teacher/Notice'
 import TeacherEvent from './pages/teacher/Event'
 import StudentPapers from './pages/student/Papers'
 import TeacherPapers from './pages/teacher/Papers'
+import TeacherTimetable from './pages/teacher/Timetable'
 
 // Student Pages - Quiz
 import QuizTaking from './pages/student/QuizTaking'
@@ -57,6 +59,7 @@ import AdminEvent from './pages/admin/Event'
 import AdminStudentFees from './pages/admin/StudentFees'
 import FeeAllocation from './pages/admin/FeeAllocation'
 import Classes from './pages/admin/Classes'
+import AdminTimetable from './pages/admin/Timetable'
 
 function App() {
   const dispatch = useDispatch()
@@ -98,7 +101,7 @@ function App() {
 
   return (
     <Router>
-      <div className="min-h-screen bg-gray-50">
+      <div className="min-h-screen bg-background">
         <RealtimeNotification />
         <Routes>
           {/* Root redirect */}
@@ -138,6 +141,7 @@ function App() {
             <Route path="event" element={<Event />} />
             <Route path="myfees" element={<Myfees />} />
             <Route path="calendar" element={<Calendar />} />
+            <Route path="timetable" element={<StudentTimetable />} />
             <Route path="quiz/:quizId" element={<QuizTaking />} />
             <Route path="" element={<Navigate to="dashboard" replace />} />
           </Route>
@@ -161,6 +165,7 @@ function App() {
             <Route path="notice" element={<TeacherNotice />} />
             <Route path="event" element={<TeacherEvent />} />
             <Route path="calendar" element={<TeacherCalendar />} />
+            <Route path="timetable" element={<TeacherTimetable />} />
             <Route path="" element={<Navigate to="dashboard" replace />} />
           </Route>
 
@@ -184,6 +189,7 @@ function App() {
             <Route path="student-fees" element={<AdminStudentFees />} />
             <Route path="classes" element={<Classes />} />
             <Route path="calendar" element={<AdminCalendar />} />
+            <Route path="timetable" element={<AdminTimetable />} />
             <Route path="" element={<Navigate to="dashboard" replace />} />
           </Route>
 

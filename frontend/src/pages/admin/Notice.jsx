@@ -46,7 +46,7 @@ const AdminNotice = () => {
       } catch {
         setNotices([])
       } finally {
-        setLoading(false)
+      setLoading(false)
       }
     }
     load()
@@ -139,16 +139,16 @@ const AdminNotice = () => {
         },
         ...prev
       ])
-      setShowCreateModal(false)
-      setNoticeForm({
-        title: '',
-        content: '',
-        priority: 'medium',
-        targetAudience: 'all',
+    setShowCreateModal(false)
+    setNoticeForm({
+      title: '',
+      content: '',
+      priority: 'medium',
+      targetAudience: 'all',
         status: 'draft',
         audience: 'ALL',
         classId: ''
-      })
+    })
     } catch {
       alert('Failed to create notice')
     }

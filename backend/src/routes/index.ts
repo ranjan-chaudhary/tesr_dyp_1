@@ -15,6 +15,7 @@ import feesRoutes from "./fees.routes";
 import classesRoutes from "./classes.routes";
 import eventsRoutes from "./events.routes";
 import noticesRoutes from "./notices.routes";
+import timetableRoutes from "./timetable.routes";
 
 const router = Router();
 
@@ -32,5 +33,6 @@ router.use("/fees", feesRoutes);
 router.use("/classes", classesRoutes);
 router.use("/events", eventsRoutes);
 router.use("/notices", noticesRoutes);
+router.use("/timetable", timetableRoutes);
 
 export default router;

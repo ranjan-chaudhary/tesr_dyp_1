@@ -4,7 +4,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/card'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
-import { quizAPI } from '../../services/api'
+import { quizAPI, marksAPI } from '../../services/api'
 import { 
   Clock, 
   Camera, 
@@ -35,6 +35,7 @@ const QuizTaking = () => {
   const [cameraStream, setCameraStream] = useState(null)
   const [flaggedQuestions, setFlaggedQuestions] = useState(new Set())
   const [error, setError] = useState('')
+  const [notStarted, setNotStarted] = useState(false)
 
   useEffect(() => {
     fetchQuiz()
@@ -82,7 +83,9 @@ const QuizTaking = () => {
       const end = new Date(quizData.endDateTime)
       
       if (now < start) {
-        setError('This quiz has not started yet. Please wait until the scheduled start time.')
+        // Show "not started yet" screen with timing & rules
+        setQuiz(quizData)
+        setNotStarted(true)
         return
       }
       
@@ -204,6 +207,60 @@ const QuizTaking = () => {
       console.log('Submitting quiz data:', submissionData)
       const response = await quizAPI.submit(submissionData)
       console.log('Submission response:', response)
+      // Auto-store marks for teacher side (best-effort auto-grading)
+      try {
+        const autoGrade = () => {
+          let obtained = 0
+          let total = 0
+          ;(quiz?.questions || []).forEach((q, idx) => {
+            // Only auto-grade supported types
+            if (q?.type === 'multipleChoice') {
+              total += 1
+              const correct =
+                q.correctIndex !== undefined ? q.correctIndex :
+                q.correctOption !== undefined ? q.correctOption :
+                q.answerIndex !== undefined ? q.answerIndex :
+                q.correctAnswer !== undefined ? q.correctAnswer : null
+              if (correct !== null && answers[idx] === correct) {
+                obtained += 1
+              }
+            } else if (q?.type === 'trueFalse') {
+              total += 1
+              const correctTF =
+                typeof q.correct === 'boolean' ? q.correct :
+                typeof q.correctAnswer === 'boolean' ? q.correctAnswer :
+                typeof q.answer === 'boolean' ? q.answer : null
+              if (correctTF !== null && answers[idx] === correctTF) {
+                obtained += 1
+              }
+            } else {
+              // shortAnswer or others - skip auto-grading
+            }
+          })
+          // If nothing was gradable, fall back to 0/len
+          if (total === 0) {
+            total = (quiz?.questions || []).length || 0
+          }
+          return { obtained, total }
+        }
+        const { obtained, total } = autoGrade()
+        // Only create a mark record if we have a total > 0
+        if (total > 0) {
+          const markPayload = {
+            studentId: user.id,
+            examId: quizId,                    // reuse quizId as examId reference
+            totalMarks: total,
+            obtainedMarks: obtained,
+            gradedBy: quiz?.createdBy || quiz?.teacherId || undefined,
+            subject: quiz?.subject || 'Quiz'
+          }
+          console.log('[QuizTaking] Storing marks for teacher:', markPayload)
+          await marksAPI.create(markPayload)
+        }
+      } catch (e) {
+        console.warn('[QuizTaking] Failed to store marks automatically:', e?.response?.data || e?.message)
+        // Continue silently - do not block student flow
+      }
       
       setQuizCompleted(true)
       
@@ -249,7 +306,7 @@ const QuizTaking = () => {
     )
   }
 
-  if (error) {
+  if (error && !notStarted) {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <Card className="max-w-md w-full">
@@ -264,6 +321,44 @@ const QuizTaking = () => {
               Back to Quizzes
             </Button>
           </CardContent>
+        </Card>
+      </div>
+    )
+  }
+
+  if (notStarted && quiz) {
+    const startLocal = new Date(quiz.startDateTime).toLocaleString()
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <Card className="max-w-xl w-full">
+          <CardHeader className="text-center">
+            <AlertTriangle className="w-12 h-12 text-yellow-500 mx-auto mb-2" />
+            <CardTitle className="text-2xl">Quiz Unavailable</CardTitle>
+            <CardDescription>This quiz has not started yet.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="p-4 bg-blue-50 rounded-lg">
+              <p className="font-medium">Scheduled Start Time</p>
+              <p className="text-sm text-gray-700">{startLocal}</p>
+            </div>
+            <div className="bg-gray-50 p-4 rounded-lg">
+              <h3 className="font-medium mb-2">Rules & Regulations</h3>
+              <ul className="text-sm text-gray-600 space-y-1">
+                <li>• Join exactly at or after the scheduled time; early access is not allowed.</li>
+                <li>• Do not refresh or close the tab during the quiz.</li>
+                <li>• Avoid switching tabs or windows; this action may be logged.</li>
+                <li>• Ensure a stable internet connection and sufficient device charge.</li>
+                {quiz?.cameraEnabled && <li>• Camera monitoring is enabled; keep your camera on throughout.</li>}
+                <li>• Once started, the timer will continue and the quiz will auto-submit on timeout.</li>
+              </ul>
+            </div>
+          </CardContent>
+          <div className="px-6 pb-6">
+            <Button onClick={() => navigate('/student/quizzes')} className="w-full">
+              <Home className="w-4 h-4 mr-2" />
+              Back to Quizzes
+            </Button>
+          </div>
         </Card>
       </div>
     )

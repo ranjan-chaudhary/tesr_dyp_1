@@ -248,3 +248,20 @@ export const noticesAPI = {
   create: (data) => api.post('/notices', data),
   delete: (id) => api.delete(`/notices/${id}`),
 }
+
+export const timetableAPI = {
+  listClasses: () => api.get('/timetable/classes'),
+  listSections: (classId) => api.get(`/timetable/classes/${classId}/sections`),
+  getMappings: (classId, sectionId) => api.get(`/timetable/classes/${classId}/mappings`, {
+    params: sectionId ? { sectionId } : undefined
+  }),
+  uploadFile: (formData) =>
+    api.post('/timetable/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
+  saveManual: (data) => api.post('/timetable/manual', data),
+  getManual: (params) => api.get('/timetable/manual', { params }),
+  getFiles: (params) => api.get('/timetable/files', { params }),
+  getTeacherTimetable: () => api.get('/timetable/teacher/me'),
+  getStudentTimetable: () => api.get('/timetable/student/me'),
+}

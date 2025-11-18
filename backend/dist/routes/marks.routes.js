@@ -5,5 +5,8 @@ const auth_middleware_1 = require("../middlewares/auth.middleware");
 const marks_controller_1 = require("../controllers/marks.controller");
 const router = (0, express_1.Router)();
 router.get("/", auth_middleware_1.requireAuth, marks_controller_1.listMarks);
+router.get("/student/:studentId", auth_middleware_1.requireAuth, marks_controller_1.getMarksByStudent);
 router.post("/", auth_middleware_1.requireAuth, marks_controller_1.createMark);
+router.put("/:id", auth_middleware_1.requireAuth, marks_controller_1.updateMark);
+router.delete("/:id", auth_middleware_1.requireAuth, marks_controller_1.deleteMark);
 exports.default = router;

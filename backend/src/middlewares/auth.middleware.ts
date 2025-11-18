@@ -19,7 +19,8 @@ export const requireAuth = async (req: AuthedRequest, res: Response, next: NextF
     const user = await prisma.user.findUnique({ where: { id: payload.id } });
     if (!user) return next(createHttpError(401, "User not found"));
     console.log('[requireAuth] User from database:', { id: user.id, email: user.email, role: user.role });
-    req.user = { id: user.id, email: user.email, role: user.role };
+    const effectiveRole = String((payload as any)?.role || user.role || '').toUpperCase();
+    req.user = { id: user.id, email: user.email, role: effectiveRole };
     next();
   } catch (err) {
     next(createHttpError(401, "Invalid or expired token"));

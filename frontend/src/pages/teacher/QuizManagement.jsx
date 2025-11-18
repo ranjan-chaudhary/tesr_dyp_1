@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useSelector } from "react-redux";
 import {
   Card,
@@ -10,7 +10,7 @@ import {
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
-import { quizAPI, notesAPI, activityAPI } from "../../services/api";
+import { quizAPI, notesAPI, activityAPI, marksAPI } from "../../services/api";
 import {
   Upload,
   Plus,
@@ -45,6 +45,12 @@ const QuizManagement = () => {
   const [activities, setActivities] = useState([]);
   const [activityStats, setActivityStats] = useState(null);
   const [showActivityFeed, setShowActivityFeed] = useState(false);
+  const [marksMap, setMarksMap] = useState({}); // { [quizId]: { open: boolean, loading: boolean, rows: [] } }
+  const [quizHistory, setQuizHistory] = useState({
+    loading: false,
+    items: [],
+    error: null,
+  });
 
   const [quizGeneration, setQuizGeneration] = useState({
     loading: false,
@@ -87,6 +93,7 @@ const QuizManagement = () => {
       fetchStudyMaterials();
     }
     if (activeTab === "manageQuizzes") {
+      console.log("[QuizManagement] Manage Quizzes tab activated, fetching quizzes...");
       fetchQuizzes();
       fetchActivities();
       fetchActivityStats();
@@ -125,25 +132,64 @@ const QuizManagement = () => {
   const fetchQuizzes = async () => {
     try {
       setRefreshing(true);
-      console.log("Fetching quizzes...");
+      console.log("[QuizManagement] ===== FETCHING QUIZZES =====");
+      console.log("[QuizManagement] Current user:", user);
+      console.log("[QuizManagement] Current user ID:", user?.id);
+      
       const res = await quizAPI.getMyQuizzes();
-      console.log("Raw API response:", res);
+      console.log("[QuizManagement] Raw API response:", res);
+      console.log("[QuizManagement] Response data:", res?.data);
+      console.log("[QuizManagement] Response data.data:", res?.data?.data);
+      console.log("[QuizManagement] Full response structure:", JSON.stringify(res?.data, null, 2));
+      
       let quizzesData = [];
+      // Backend returns: { success: true, data: [...quizzes], message: "..." }
       if (res?.data?.data) {
         quizzesData = Array.isArray(res.data.data) ? res.data.data : [res.data.data];
-      } else if (res?.data) {
+      } else if (res?.data && Array.isArray(res.data)) {
+        // If data is directly an array
+        quizzesData = res.data;
+      } else if (res?.data && !res.data.success) {
+        // If data is directly an array (no wrapper)
         quizzesData = Array.isArray(res.data) ? res.data : [res.data];
       }
-      console.log("Processed quizzes data:", quizzesData);
+      
+      console.log("[QuizManagement] Processed quizzes data:", quizzesData);
+      console.log("[QuizManagement] Number of quizzes found:", quizzesData.length);
+      
+      // Log each quiz's details for debugging
+      if (quizzesData.length > 0) {
+        console.log("[QuizManagement] Quiz details:", quizzesData.map(q => ({
+          id: q.id,
+          title: q.title,
+          status: q.status,
+          teacherId: q.teacherId,
+          createdAt: q.createdAt
+        })));
+      } else {
+        console.warn("[QuizManagement] ⚠️ No quizzes found. This could mean:");
+        console.warn("[QuizManagement] 1. No quizzes have been created yet");
+        console.warn("[QuizManagement] 2. Quizzes were created with a different teacherId");
+        console.warn("[QuizManagement] 3. There's a teacherId mismatch between creation and fetching");
+      }
+      
       setQuizzes(quizzesData);
+      
+      // Clear any previous error messages if we got a successful response
+      if (res?.data?.success) {
+        setMessage("");
+      }
     } catch (err) {
-      console.error("Error fetching quizzes:", err);
-      console.error("Error details:", err.response?.data || err.message);
+      console.error("[QuizManagement] ❌ Error fetching quizzes:", err);
+      console.error("[QuizManagement] Error response:", err.response);
+      console.error("[QuizManagement] Error details:", err.response?.data || err.message);
       setQuizzes([]);
-      setMessage("Error fetching quizzes");
-      setTimeout(() => setMessage(""), 3000);
+      const errorMsg = err.response?.data?.message || err.message || "Error fetching quizzes";
+      setMessage(`Error: ${errorMsg}`);
+      setTimeout(() => setMessage(""), 5000);
     } finally {
       setRefreshing(false);
+      console.log("[QuizManagement] ===== FETCH COMPLETE =====");
     }
   };
 
@@ -166,6 +212,207 @@ const QuizManagement = () => {
       setActivityStats(null);
     }
   };
+
+  const normalizeQuizResultRows = useCallback((rawRows = [], quiz = {}) => {
+    return (rawRows || []).map((item, index) => {
+      const student = item.Student || item.student || {};
+      const studentUser = student.user || student.User || {};
+      const nameCandidates = [
+        item.studentName,
+        studentUser.name,
+        student.name,
+        [student.firstName, student.lastName].filter(Boolean).join(" ").trim(),
+        student.firstName,
+        student.lastName,
+      ].filter((value) => value && value.length);
+      const studentName = nameCandidates[0] || "Student";
+
+      const rollNo =
+        item.rollNo ||
+        item.rollNumber ||
+        student.rollNo ||
+        student.rollNumber ||
+        student.roll ||
+        "-";
+
+      // Handle quiz submission format (score, totalMarks) and marks format (obtainedMarks, totalMarks)
+      let obtained =
+        item.score ??           // Quiz submission format
+        item.obtainedMarks ??   // Marks format
+        item.marksObtained ??
+        item.result ??
+        item.grade ??
+        0;
+      obtained = Number(obtained);
+      if (Number.isNaN(obtained)) obtained = 0;
+
+      let total =
+        item.totalMarks ??      // Both formats use totalMarks
+        item.maxScore ??
+        item.examTotal ??
+        item.Exam?.totalMarks ??
+        quiz.totalMarks ??
+        quiz.numberOfQuestions ??
+        0;
+      total = Number(total);
+      if (Number.isNaN(total)) total = 0;
+      if (!total && quiz.numberOfQuestions) {
+        total = quiz.numberOfQuestions;
+      }
+
+      const percentage =
+        total > 0 ? Number(((obtained / total) * 100).toFixed(1)) : 0;
+
+      const submittedAt =
+        item.submittedAt ||
+        item.completedAt ||
+        item.gradedAt ||
+        item.createdAt ||
+        item.updatedAt ||
+        null;
+
+      const gradedBy =
+        item.gradedByInfo?.name ||
+        item.gradedBy ||
+        item.teacherName ||
+        item.Grader?.name ||
+        "System";
+
+      return {
+        id: item.id || `${quiz.id || "quiz"}-${item.studentId || student.id || index}`,
+        studentName,
+        rollNo,
+        obtained,
+        total,
+        gradedBy,
+        submittedAt,
+        percentage,
+      };
+    });
+  }, []);
+
+  const getQuizResults = useCallback(
+    async (quiz) => {
+      if (!quiz?.id) return [];
+      try {
+        const res = await quizAPI.getResults(quiz.id);
+        // Backend returns { success: true, data: { quiz: {...}, submissions: [...] } }
+        const responseData = res?.data?.data ?? res?.data ?? {};
+        const submissions = responseData.submissions || (Array.isArray(responseData) ? responseData : []);
+        const raw = Array.isArray(submissions) ? submissions : [];
+        console.log(`[QuizManagement] Fetched ${raw.length} submissions for quiz ${quiz.id}:`, raw);
+        const rows = normalizeQuizResultRows(raw, quiz);
+        console.log(`[QuizManagement] Normalized ${rows.length} rows for quiz ${quiz.id}`);
+        if (rows.length) return rows;
+      } catch (err) {
+        console.warn("Primary quiz results fetch failed, falling back to marks API", err);
+      }
+
+      try {
+        const fallback = await marksAPI.get({ examId: quiz.id });
+        const data = fallback?.data?.data ?? fallback?.data ?? [];
+        const raw = Array.isArray(data) ? data : [];
+        return normalizeQuizResultRows(raw, quiz);
+      } catch (err) {
+        console.error("Fallback marks fetch failed for quiz:", quiz?.id, err);
+        return []; // Return empty array instead of throwing to prevent breaking history
+      }
+    },
+    [normalizeQuizResultRows]
+  );
+
+  const loadQuizHistory = useCallback(
+    async (quizzesList = [], existingMarks = {}) => {
+      console.log("[QuizManagement] loadQuizHistory called with", quizzesList.length, "quizzes");
+      if (!Array.isArray(quizzesList) || quizzesList.length === 0) {
+        console.log("[QuizManagement] No quizzes to load history for");
+        setQuizHistory({
+          loading: false,
+          items: [],
+          error: quizzes.length === 0 ? "No quizzes found. Please create a quiz first." : "No quizzes created yet.",
+        });
+        return;
+      }
+
+      setQuizHistory((prev) => ({
+        ...prev,
+        loading: true,
+        error: null,
+      }));
+
+      const historyEntries = [];
+      const marksUpdates = {};
+
+      for (const quiz of quizzesList) {
+        try {
+          const existingRows = existingMarks[quiz.id]?.rows || [];
+          const rows = existingRows.length ? existingRows : await getQuizResults(quiz);
+          console.log(`[QuizManagement] Quiz ${quiz.id} (${quiz.title}): ${rows.length} results found`);
+          if (rows.length) {
+            if (!existingRows.length) {
+              marksUpdates[quiz.id] = rows;
+            }
+
+            const totalObtained = rows.reduce((sum, row) => sum + (row.obtained || 0), 0);
+            const totalPossible = rows.reduce((sum, row) => sum + (row.total || 0), 0);
+            const average = totalPossible > 0 ? (totalObtained / totalPossible) * 100 : 0;
+            const lastAttemptDate = rows.reduce((latest, row) => {
+              if (!row.submittedAt) return latest;
+              const current = new Date(row.submittedAt);
+              if (!latest || current > latest) return current;
+              return latest;
+            }, null);
+
+            historyEntries.push({
+              quizId: quiz.id,
+              title: quiz.title,
+              subject: quiz.subject,
+              className: quiz.class,
+              attempts: rows.length,
+              averageScore: Number.isFinite(average) ? Number(average.toFixed(1)) : 0,
+              lastAttemptAt: lastAttemptDate ? lastAttemptDate.toISOString() : null,
+            });
+          }
+        } catch (err) {
+          console.warn("Failed to load history for quiz:", quiz.id, err);
+        }
+      }
+
+      if (Object.keys(marksUpdates).length > 0) {
+        setMarksMap((prev) => {
+          const next = { ...prev };
+          Object.entries(marksUpdates).forEach(([quizId, rows]) => {
+            const existing = next[quizId] || {};
+            next[quizId] = {
+              ...existing,
+              rows,
+              loading: false,
+              open: existing.open ?? false,
+            };
+          });
+          return next;
+        });
+      }
+
+      console.log(`[QuizManagement] Quiz history loaded: ${historyEntries.length} entries`);
+      setQuizHistory({
+        loading: false,
+        items: historyEntries,
+        error:
+          historyEntries.length === 0
+            ? "No quiz attempts recorded yet."
+            : null,
+      });
+    },
+    [getQuizResults]
+  );
+
+  useEffect(() => {
+    if (activeTab === "manageQuizzes") {
+      console.log("[QuizManagement] Loading quiz history for", quizzes.length, "quizzes");
+      loadQuizHistory(quizzes, marksMap);
+    }
+  }, [activeTab, quizzes, marksMap, loadQuizHistory]);
 
   const handleMaterialUpload = async () => {
     if (!materialForm.file) {
@@ -310,7 +557,7 @@ const QuizManagement = () => {
         notesId: quizForm.selectedMaterial || null,
         startDateTime: startDateTime.toISOString(),
         endDateTime: endDateTime.toISOString(),
-        status: "draft",
+        // Note: Backend sets status to "generated" (valid enum: generated|published|archived)
       };
 
       console.log("=== FINAL PAYLOAD ===");
@@ -337,7 +584,16 @@ const QuizManagement = () => {
         setQuizGeneration({ loading: false, progress: 100, status: "completed" });
         setMessage("Quiz generated successfully from notes!");
 
+        console.log("[QuizManagement] Quiz created successfully, ID:", quiz.id);
+        console.log("[QuizManagement] Quiz teacherId:", quiz.teacherId);
+        console.log("[QuizManagement] Current user ID:", user?.id);
+        
+        // Wait a moment for database to sync, then fetch quizzes
+        setTimeout(async () => {
+          console.log("[QuizManagement] Refreshing quizzes after creation...");
         await fetchQuizzes();
+        }, 1000);
+        
         await fetchActivities();
         await fetchActivityStats();
 
@@ -379,9 +635,34 @@ const QuizManagement = () => {
       const res = await quizAPI.publish(quizId);
       console.log("Publish response:", res);
       setMessage("Quiz published successfully!");
-      await fetchQuizzes();
-      await fetchActivities();
-      await fetchActivityStats();
+      
+      // Clear generated quiz if we're publishing the currently generated one
+      if (generatedQuiz?.id === quizId) {
+        setGeneratedQuiz(null);
+      }
+      
+      // Wait a moment for database to sync, then refresh quizzes
+      // Use a longer delay and retry mechanism to ensure the quiz appears
+      setTimeout(async () => {
+        console.log("[QuizManagement] Refreshing quizzes after publishing...");
+        await fetchQuizzes();
+        
+        // If still no quizzes after first refresh, wait a bit more and retry
+        setTimeout(async () => {
+          console.log("[QuizManagement] Retrying quiz fetch after publish...");
+          await fetchQuizzes();
+          await fetchActivities();
+          await fetchActivityStats();
+        }, 1000);
+        
+        await fetchActivities();
+        await fetchActivityStats();
+        
+        // Switch to Manage Quizzes tab if not already there
+        if (activeTab !== "manageQuizzes") {
+          setActiveTab("manageQuizzes");
+        }
+      }, 800);
     } catch (err) {
       console.error("Publish quiz error:", err);
       const errorMessage = err?.response?.data?.message || err.message || "Error publishing quiz";
@@ -461,6 +742,54 @@ const QuizManagement = () => {
     }
   };
 
+  // Load marks for a quiz
+  const toggleMarksForQuiz = async (quiz) => {
+    if (!quiz?.id) return;
+
+    setMarksMap((prev) => {
+      const current = prev[quiz.id] || { open: false, loading: false, rows: [] };
+      if (current.rows && current.rows.length > 0) {
+        return {
+          ...prev,
+          [quiz.id]: { ...current, open: !current.open },
+        };
+      }
+      return {
+        ...prev,
+        [quiz.id]: { ...current, open: !current.open, loading: true },
+      };
+    });
+
+    if (marksMap[quiz.id]?.rows?.length) {
+      return;
+    }
+
+    try {
+      const rows = await getQuizResults(quiz);
+      setMarksMap((prev) => ({
+        ...prev,
+        [quiz.id]: {
+          ...(prev[quiz.id] || {}),
+          open: true,
+          loading: false,
+          rows,
+        },
+      }));
+    } catch (err) {
+      console.error("Error fetching marks for quiz:", quiz.id, err);
+      setMarksMap((prev) => ({
+        ...prev,
+        [quiz.id]: {
+          ...(prev[quiz.id] || {}),
+          open: true,
+          loading: false,
+          rows: [],
+          error: err?.response?.data?.message || err.message || "Failed to load marks",
+        },
+      }));
+    }
+  };
+
   const deleteQuiz = async (quizId) => {
     if (!window.confirm("Are you sure you want to delete this quiz? This action cannot be undone.")) {
       return;
@@ -488,7 +817,8 @@ const QuizManagement = () => {
     const end = new Date(quiz.endDateTime);
 
     if (quiz.status === "archived") return { text: "Archived", color: "bg-gray-100 text-gray-800" };
-    if (quiz.status === "draft") return { text: "Draft", color: "bg-yellow-100 text-yellow-800" };
+    // "generated" status means the quiz is created but not yet published
+    if (quiz.status === "generated") return { text: "Draft", color: "bg-yellow-100 text-yellow-800" };
     if (quiz.status === "published") {
       if (now < start) return { text: "Scheduled", color: "bg-blue-100 text-blue-800" };
       if (now >= start && now <= end) return { text: "Live", color: "bg-green-100 text-green-800" };
@@ -524,6 +854,15 @@ const QuizManagement = () => {
   ];
   const classes = ["10A", "10B", "11A", "11B", "12A", "12B"];
   const difficulties = ["easy", "medium", "hard"];
+  const quizById = useMemo(() => {
+    const map = {};
+    (quizzes || []).forEach((quiz) => {
+      if (quiz?.id) {
+        map[quiz.id] = quiz;
+      }
+    });
+    return map;
+  }, [quizzes]);
 
   return (
     <div className="space-y-6">
@@ -1003,7 +1342,15 @@ const QuizManagement = () => {
                     <Plus className="w-4 h-4 mr-2" />
                     Create New Quiz
                   </Button>
-                  <Button onClick={fetchQuizzes} disabled={refreshing} variant="outline" size="sm">
+                  <Button 
+                    onClick={() => {
+                      console.log("[QuizManagement] Manual refresh triggered");
+                      fetchQuizzes();
+                    }} 
+                    disabled={refreshing} 
+                    variant="outline" 
+                    size="sm"
+                  >
                     <RefreshCw className={`w-4 h-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
                     Refresh
                   </Button>
@@ -1065,7 +1412,8 @@ const QuizManagement = () => {
                           </div>
 
                           <div className="flex space-x-2 ml-4">
-                            {quiz.status === "draft" && (
+                            {/* Show Publish button for "generated" status (valid enum: generated|published|archived) */}
+                            {quiz.status === "generated" && (
                               <>
                                 <Button size="sm" onClick={() => publishQuiz(quiz.id)} disabled={loading} className="bg-green-600 hover:bg-green-700">
                                   <Eye className="w-4 h-4 mr-1" />
@@ -1115,8 +1463,65 @@ const QuizManagement = () => {
                                 </Button>
                               </div>
                             )}
+                            {/* View Marks always available */}
+                            <Button size="sm" variant="outline" onClick={() => toggleMarksForQuiz(quiz)}>
+                              View Marks
+                            </Button>
                           </div>
                         </div>
+                        {/* Marks list */}
+                        {marksMap[quiz.id]?.open && (
+                          <div className="mt-4 p-3 bg-white rounded border">
+                            {marksMap[quiz.id]?.loading ? (
+                              <div className="text-sm text-gray-600">Loading marks...</div>
+                            ) : marksMap[quiz.id]?.rows?.length > 0 ? (
+                              <div className="overflow-x-auto">
+                                <table className="w-full text-sm">
+                                  <thead className="bg-gray-100">
+                                    <tr>
+                                      <th className="text-left p-2">Student</th>
+                                      <th className="text-left p-2">Roll No</th>
+                                      <th className="text-left p-2">Obtained</th>
+                                      <th className="text-left p-2">Total</th>
+                                      <th className="text-left p-2">Percentage</th>
+                                      <th className="text-left p-2">Graded By</th>
+                                      <th className="text-left p-2">Submitted</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {marksMap[quiz.id].rows.map((m) => {
+                                      const obtained = Number(m.obtained ?? m.obtainedMarks ?? 0);
+                                      const total = Number(m.total ?? m.totalMarks ?? 0);
+                                      const pct =
+                                        typeof m.percentage === "number"
+                                          ? m.percentage.toFixed(1)
+                                          : total > 0
+                                          ? ((obtained / total) * 100).toFixed(1)
+                                          : "0.0";
+                                      return (
+                                        <tr key={m.id} className="border-b hover:bg-gray-50">
+                                          <td className="p-2">{m.studentName || "Student"}</td>
+                                          <td className="p-2">{m.rollNo || "-"}</td>
+                                          <td className="p-2">{obtained}</td>
+                                          <td className="p-2">{total || quiz.numberOfQuestions || 0}</td>
+                                          <td className="p-2">{pct}%</td>
+                                          <td className="p-2">{m.gradedBy || "System"}</td>
+                                          <td className="p-2">
+                                            {m.submittedAt ? new Date(m.submittedAt).toLocaleString() : "-"}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+                            ) : (
+                              <div className="text-sm text-gray-500">
+                                {marksMap[quiz.id]?.error || "No marks found for this quiz yet."}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -1129,6 +1534,98 @@ const QuizManagement = () => {
                     <Plus className="w-4 h-4 mr-2" />
                     Create Your First Quiz
                   </Button>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Quiz History */}
+          <Card>
+            <CardHeader>
+              <div className="flex justify-between items-center">
+                <div>
+                  <CardTitle>Quiz History</CardTitle>
+                  <CardDescription>Review attempts and performance across quizzes</CardDescription>
+                </div>
+                <Button 
+                  onClick={() => {
+                    console.log("[QuizManagement] Manually refreshing quiz history");
+                    loadQuizHistory(quizzes, marksMap);
+                  }} 
+                  variant="outline" 
+                  size="sm"
+                  disabled={quizHistory.loading}
+                >
+                  <RefreshCw className={`w-4 h-4 mr-2 ${quizHistory.loading ? "animate-spin" : ""}`} />
+                  Refresh History
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {quizHistory.loading ? (
+                <div className="flex items-center space-x-2 text-sm text-gray-600">
+                  <div className="animate-spin h-4 w-4 border-b-2 border-blue-500 rounded-full" />
+                  <span>Loading quiz history...</span>
+                </div>
+              ) : quizHistory.items.length > 0 ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="bg-gray-100">
+                      <tr>
+                        <th className="text-left p-2">Quiz</th>
+                        <th className="text-left p-2">Class</th>
+                        <th className="text-left p-2">Subject</th>
+                        <th className="text-left p-2">Attempts</th>
+                        <th className="text-left p-2">Avg Score</th>
+                        <th className="text-left p-2">Last Attempt</th>
+                        <th className="text-left p-2">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {quizHistory.items.map((entry) => {
+                        const quizRef = quizById[entry.quizId];
+                        return (
+                          <tr key={entry.quizId} className="border-b hover:bg-gray-50">
+                            <td className="p-2 font-medium">{entry.title}</td>
+                            <td className="p-2">{entry.className || "-"}</td>
+                            <td className="p-2">{entry.subject || "-"}</td>
+                            <td className="p-2">{entry.attempts}</td>
+                            <td className="p-2">{entry.averageScore}%</td>
+                            <td className="p-2">
+                              {entry.lastAttemptAt ? new Date(entry.lastAttemptAt).toLocaleString() : "-"}
+                            </td>
+                            <td className="p-2">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => quizRef && toggleMarksForQuiz(quizRef)}
+                                disabled={!quizRef}
+                              >
+                                View Marks
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="text-center py-8">
+                  <BookOpen className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+                  <p className="text-sm text-gray-500 mb-2">
+                    {quizHistory.error || "No quiz attempts recorded yet."}
+                  </p>
+                  {quizzes.length === 0 && (
+                    <p className="text-xs text-gray-400 mb-4">
+                      Make sure you have created and published quizzes for students to attempt.
+                    </p>
+                  )}
+                  {quizzes.length > 0 && (
+                    <p className="text-xs text-gray-400">
+                      Quiz history will appear here once students start attempting your quizzes.
+                    </p>
+                  )}
                 </div>
               )}
             </CardContent>

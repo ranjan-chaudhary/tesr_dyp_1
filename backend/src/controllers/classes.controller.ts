@@ -1,6 +1,8 @@
 import { Request, Response, NextFunction } from "express";
 import { prisma } from "../db/prisma";
 import createHttpError from "http-errors";
+import { ensureSectionForClass, resolveSectionForAssignment } from "../services/section.service";
+import { resolveSubject } from "../services/subject.service";
 
 /**
  * List all classes
@@ -16,6 +18,7 @@ export const listClasses = async (req: Request, res: Response, next: NextFunctio
             }
           }
         },
+        sections: true,
         classTeachers: {
           include: {
             teacher: {
@@ -54,6 +57,7 @@ export const getClass = async (req: Request, res: Response, next: NextFunction) 
             }
           }
         },
+        sections: true,
         classTeachers: {
           include: {
             teacher: {
@@ -62,7 +66,9 @@ export const getClass = async (req: Request, res: Response, next: NextFunction) 
                   select: { id: true, name: true, email: true }
                 }
               }
-            }
+            },
+            section: true,
+            subjectEntity: true
           }
         }
       },
@@ -183,6 +189,10 @@ export const createClass = async (req: Request, res: Response, next: NextFunctio
       },
     });
 
+    const sectionRecord = section
+      ? await ensureSectionForClass(classData.id, section, academicYear || null, description || null)
+      : null;
+
     // Create class teacher assignments for each subject
     const teacherAssignments = [];
     const daysArray = Array.isArray(days) ? days : (days ? [days] : []);
@@ -192,6 +202,12 @@ export const createClass = async (req: Request, res: Response, next: NextFunctio
         continue; // Skip empty subjects
       }
 
+      const subjectRecord = await resolveSubject({
+        name: subject,
+        classId: classData.id,
+        sectionId: sectionRecord?.id ?? null,
+      });
+
       // If multiple days, create one assignment per day
       if (daysArray.length > 0) {
         for (const day of daysArray) {
@@ -200,11 +216,13 @@ export const createClass = async (req: Request, res: Response, next: NextFunctio
               classId: classData.id,
               teacherId: teacherId,
               subject: subject.trim(),
+              subjectId: subjectRecord?.id ?? null,
               startTime: startTime || null,
               endTime: endTime || null,
               dayOfWeek: day || null,
               days: daysArray.length > 1 ? daysArray : null,
               isClassTeacher: true, // Main class teacher
+              sectionId: sectionRecord?.id ?? null,
             },
           });
           teacherAssignments.push(assignment);
@@ -216,9 +234,11 @@ export const createClass = async (req: Request, res: Response, next: NextFunctio
             classId: classData.id,
             teacherId: teacherId,
             subject: subject.trim(),
+            subjectId: subjectRecord?.id ?? null,
             startTime: startTime || null,
             endTime: endTime || null,
             isClassTeacher: true,
+            sectionId: sectionRecord?.id ?? null,
           },
         });
         teacherAssignments.push(assignment);
@@ -230,6 +250,7 @@ export const createClass = async (req: Request, res: Response, next: NextFunctio
       where: { id: classData.id },
       include: {
         students: true,
+        sections: true,
         classTeachers: {
           include: {
             teacher: {
@@ -238,7 +259,9 @@ export const createClass = async (req: Request, res: Response, next: NextFunctio
                   select: { id: true, name: true, email: true }
                 }
               }
-            }
+            },
+            section: true,
+            subjectEntity: true
           }
         }
       }
@@ -331,17 +354,15 @@ export const deleteClass = async (req: Request, res: Response, next: NextFunctio
       return next(createHttpError(404, "Class not found"));
     }
 
-    // Check if class has students
-    if (existing.students.length > 0) {
-      return res.status(400).json({
-        success: false,
-        message: `Cannot delete class. It has ${existing.students.length} student(s) assigned. Please reassign students first.`,
-      });
-    }
-
+    // Proceed with deletion. Relations are configured to SetNull/Cascade where appropriate.
     await prisma.class.delete({ where: { id } });
 
-    res.json({ success: true, message: "Class deleted successfully" });
+    res.json({ 
+      success: true, 
+      message: existing.students.length > 0 
+        ? `Class deleted. ${existing.students.length} student(s) were detached from this class.`
+        : "Class deleted successfully" 
+    });
   } catch (err) {
     next(err);
   }
@@ -352,7 +373,19 @@ export const deleteClass = async (req: Request, res: Response, next: NextFunctio
  */
 export const assignTeacherToClass = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { classId, teacherId, subject, startTime, endTime, dayOfWeek } = req.body;
+    const {
+      classId: classIdBody,
+      teacherId,
+      subject,
+      startTime,
+      endTime,
+      dayOfWeek,
+      isClassTeacher,
+      sectionId,
+      sectionName,
+    } = req.body;
+
+    const classId = classIdBody || req.params.classId;
 
     if (!classId || !teacherId || !subject) {
       return res.status(400).json({
@@ -361,36 +394,55 @@ export const assignTeacherToClass = async (req: Request, res: Response, next: Ne
       });
     }
 
-    // Verify class exists
     const classData = await prisma.class.findUnique({ where: { id: classId } });
     if (!classData) {
       return next(createHttpError(404, "Class not found"));
     }
 
-    // Verify teacher exists
-    const teacher = await prisma.teacher.findUnique({ 
+    const sectionRecord = await resolveSectionForAssignment({
+      classId,
+      sectionId,
+      sectionName: sectionName || classData.section || null,
+      academicYear: classData.academicYear || null,
+      description: classData.description || null,
+    });
+
+    const teacher = await prisma.teacher.findUnique({
       where: { id: teacherId },
-      include: { user: true }
+      include: { user: true },
     });
     if (!teacher) {
       return next(createHttpError(404, "Teacher not found"));
     }
 
-    // Check if assignment already exists
+    const subjectRecord = await resolveSubject({
+      name: subject,
+      classId,
+      sectionId: sectionRecord?.id ?? null,
+    });
+
     const existing = await prisma.classTeacher.findFirst({
       where: {
         classId,
         teacherId,
         subject,
+        sectionId: sectionRecord?.id ?? null,
         dayOfWeek: dayOfWeek || null,
         startTime: startTime || null,
       },
     });
 
-    if (existing) {
+    if (existing && !isClassTeacher) {
       return res.status(409).json({
         success: false,
         message: "Teacher is already assigned to this class for this subject and time slot",
+      });
+    }
+
+    if (isClassTeacher === true) {
+      await prisma.classTeacher.updateMany({
+        where: { classId },
+        data: { isClassTeacher: false },
       });
     }
 
@@ -399,20 +451,25 @@ export const assignTeacherToClass = async (req: Request, res: Response, next: Ne
         classId,
         teacherId,
         subject,
+        subjectId: subjectRecord?.id ?? null,
+        sectionId: sectionRecord?.id ?? null,
         startTime: startTime || null,
         endTime: endTime || null,
         dayOfWeek: dayOfWeek || null,
+        isClassTeacher: isClassTeacher === true ? true : undefined,
       },
       include: {
         class: true,
+        section: true,
+        subjectEntity: true,
         teacher: {
           include: {
             user: {
-              select: { id: true, name: true, email: true }
-            }
-          }
-        }
-      }
+              select: { id: true, name: true, email: true },
+            },
+          },
+        },
+      },
     });
 
     res.status(201).json({ success: true, data: assignment });
@@ -459,7 +516,9 @@ export const getClassTeachers = async (req: Request, res: Response, next: NextFu
                   select: { id: true, name: true, email: true }
                 }
               }
-            }
+            },
+            section: true,
+            subjectEntity: true
           }
         }
       }
@@ -480,7 +539,7 @@ export const getClassTeachers = async (req: Request, res: Response, next: NextFu
  */
 export const assignStudentToClass = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { studentId, classId } = req.body;
+    const { studentId, classId, sectionId, sectionName } = req.body;
 
     if (!studentId || !classId) {
       return res.status(400).json({
@@ -489,19 +548,16 @@ export const assignStudentToClass = async (req: Request, res: Response, next: Ne
       });
     }
 
-    // Verify student exists
     const student = await prisma.student.findUnique({ where: { id: studentId } });
     if (!student) {
       return next(createHttpError(404, "Student not found"));
     }
 
-    // Verify class exists
     const classData = await prisma.class.findUnique({ where: { id: classId } });
     if (!classData) {
       return next(createHttpError(404, "Class not found"));
     }
 
-    // Check capacity if set
     if (classData.capacity) {
       const currentStudents = await prisma.student.count({ where: { classId } });
       if (currentStudents >= classData.capacity) {
@@ -512,13 +568,26 @@ export const assignStudentToClass = async (req: Request, res: Response, next: Ne
       }
     }
 
+    const sectionRecord = await resolveSectionForAssignment({
+      classId,
+      sectionId,
+      sectionName: sectionName || classData.section || student.section || null,
+      academicYear: classData.academicYear || null,
+      description: classData.description || null,
+    });
+
     const updated = await prisma.student.update({
       where: { id: studentId },
-      data: { classId },
+      data: {
+        classId,
+        sectionId: sectionRecord?.id ?? null,
+        section: sectionRecord?.name ?? classData.section ?? student.section ?? null,
+      },
       include: {
         user: true,
-        class: true
-      }
+        class: true,
+        sectionEntity: true,
+      },
     });
 
     res.json({ success: true, data: updated });

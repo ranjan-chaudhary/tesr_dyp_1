@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.uploadQuestions = exports.createQuestion = exports.listQuestions = void 0;
+exports.uploadQuestions = exports.getQuestionsByTeacher = exports.createQuestion = exports.listQuestions = void 0;
 const prisma_1 = require("../db/prisma");
 const sync_1 = require("csv-parse/sync");
 /**
@@ -65,6 +65,53 @@ const createQuestion = async (req, res, next) => {
     }
 };
 exports.createQuestion = createQuestion;
+/**
+ * Get questions by teacher (via userId)
+ * The teacherId parameter is actually a userId, so we need to find the teacher first
+ */
+const getQuestionsByTeacher = async (req, res, next) => {
+    try {
+        const { teacherId } = req.params; // This is actually a userId
+        // Find teacher by userId
+        const teacher = await prisma_1.prisma.teacher.findUnique({
+            where: { userId: teacherId },
+        });
+        if (!teacher) {
+            return res.status(404).json({
+                success: false,
+                message: "Teacher not found",
+            });
+        }
+        // Find all exams created by this teacher
+        const exams = await prisma_1.prisma.exam.findMany({
+            where: { createdById: teacher.id },
+            select: { id: true },
+        });
+        const examIds = exams.map((exam) => exam.id);
+        if (examIds.length === 0) {
+            return res.json({ success: true, data: [] });
+        }
+        // Find all questions for these exams
+        const questions = await prisma_1.prisma.question.findMany({
+            where: { examId: { in: examIds } },
+            include: {
+                Exam: {
+                    select: {
+                        id: true,
+                        title: true,
+                        type: true,
+                    },
+                },
+            },
+            orderBy: { createdAt: "desc" },
+        });
+        res.json({ success: true, data: questions });
+    }
+    catch (err) {
+        next(err);
+    }
+};
+exports.getQuestionsByTeacher = getQuestionsByTeacher;
 /**
  * Bulk upload questions from CSV
  * CSV Columns: examId,questionText,type,options(json),correctAnswer,marks

@@ -513,7 +513,7 @@ const CalendarPage = () => {
             <h3 className="font-semibold mb-3">Upcoming Class Schedule</h3>
             <div className="space-y-2">
               {events
-                .filter(event => event.date >= new Date())
+                .filter(event => event.type === 'class' && event.date >= new Date())
                 .sort((a, b) => a.date - b.date)
                 .slice(0, 5)
                 .map(event => (

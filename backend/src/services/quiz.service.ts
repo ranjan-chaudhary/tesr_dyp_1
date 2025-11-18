@@ -322,13 +322,34 @@ export class QuizService {
   // publish/unpublish etc. left as-is - minor casts to keep TS happy
   async publishQuiz(quizId: string, teacherId: string): Promise<void> {
     try {
+      // First, check if the quiz exists and get its current teacherId
+      const quiz = await p.quiz.findUnique({
+        where: { id: quizId },
+        select: { id: true, teacherId: true, status: true, title: true }
+      });
+
+      if (!quiz) {
+        throw new Error('Quiz not found');
+      }
+
+      console.log(`[publishQuiz] Quiz found: ${quiz.id}, current teacherId: ${quiz.teacherId}, requested teacherId: ${teacherId}, status: ${quiz.status}`);
+
+      // If teacherId doesn't match, update it to the correct one
+      if (quiz.teacherId !== teacherId) {
+        console.log(`[publishQuiz] TeacherId mismatch detected. Updating quiz ${quizId} from teacherId ${quiz.teacherId} to ${teacherId}`);
+        await p.quiz.update({
+          where: { id: quizId },
+          data: { teacherId }
+        });
+      }
+
+      // Now publish the quiz (only 'generated' status can be published)
       const result = await p.quiz.updateMany({
         where: {
           id: quizId,
           teacherId,
-          // Only allow publishing from a valid pre-publish state per schema
-          // Prisma enum QuizStatus supports: 'generated' | 'published' | 'archived'
-          status: { in: ['generated'] },
+          // Only allow publishing from 'generated' status (valid enum values: generated|published|archived)
+          status: 'generated',
         },
         data: {
           status: 'published',
@@ -337,10 +358,18 @@ export class QuizService {
       });
 
       if (!result || result.count === 0) {
-        throw new Error('Quiz not found, already published, or access denied');
+        // Check current status to provide better error message
+        const currentQuiz = await p.quiz.findUnique({
+          where: { id: quizId },
+          select: { status: true }
+        });
+        throw new Error(`Quiz cannot be published. Current status: ${currentQuiz?.status || 'unknown'}. Expected: 'generated'. Valid statuses are: generated, published, archived`);
       }
+
+      console.log(`[publishQuiz] Successfully published quiz ${quizId}`);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
+      console.error(`[publishQuiz] Error publishing quiz ${quizId}:`, message);
       throw new Error(`Failed to publish quiz: ${message}`);
     }
   }
@@ -412,7 +441,23 @@ export class QuizService {
 
   async getTeacherQuizzes(teacherId: string) {
     try {
-      const quizzes = await p.quiz.findMany({
+      console.log(`[getTeacherQuizzes] Fetching quizzes for teacherId: ${teacherId}`);
+      
+      // Get the teacher record to find the userId
+      const teacher = await p.teacher.findUnique({
+        where: { id: teacherId },
+        select: { userId: true, id: true }
+      });
+
+      if (!teacher) {
+        console.warn(`[getTeacherQuizzes] Teacher not found for teacherId: ${teacherId}`);
+        return [];
+      }
+
+      console.log(`[getTeacherQuizzes] Teacher found: id=${teacher.id}, userId=${teacher.userId}`);
+
+      // First, get all quizzes for this teacherId
+      let quizzes = await p.quiz.findMany({
         where: { teacherId },
         include: {
           material: true,
@@ -421,7 +466,122 @@ export class QuizService {
         orderBy: { createdAt: 'desc' },
       });
 
-      return quizzes;
+      console.log(`[getTeacherQuizzes] Found ${quizzes.length} quizzes with matching teacherId`);
+
+      // Also fetch quizzes by finding all teacher records with the same userId
+      // This catches quizzes that might have been created with a different teacherId
+      // but belong to the same user (shouldn't happen due to unique constraint, but handle it anyway)
+      const allTeachersForUser = await p.teacher.findMany({
+        where: { userId: teacher.userId },
+        select: { id: true }
+      });
+
+      const allTeacherIds = allTeachersForUser.map(t => t.id);
+      console.log(`[getTeacherQuizzes] All teacherIds for userId ${teacher.userId}:`, allTeacherIds);
+
+      // Find quizzes for any other teacherIds (excluding the current one)
+      const otherTeacherIds = allTeacherIds.filter(id => id !== teacherId);
+      let quizzesByUserId: any[] = [];
+
+      if (otherTeacherIds.length > 0) {
+        console.log(`[getTeacherQuizzes] Searching for quizzes with other teacherIds:`, otherTeacherIds);
+        quizzesByUserId = await p.quiz.findMany({
+          where: {
+            teacherId: { in: otherTeacherIds }
+          },
+          include: {
+            material: true,
+            _count: { select: { submissions: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+        });
+        console.log(`[getTeacherQuizzes] Found ${quizzesByUserId.length} quizzes by other teacherIds`);
+      }
+
+      // Also try the relation-based query as a fallback to catch any edge cases
+      try {
+        const quizzesByRelation = await p.quiz.findMany({
+          where: {
+            teacher: {
+              userId: teacher.userId
+            },
+            teacherId: { notIn: allTeacherIds } // Exclude quizzes we already found
+          },
+          include: {
+            material: true,
+            _count: { select: { submissions: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+        });
+        if (quizzesByRelation.length > 0) {
+          console.log(`[getTeacherQuizzes] Found ${quizzesByRelation.length} additional quizzes via relation query`);
+          quizzesByUserId = [...quizzesByUserId, ...quizzesByRelation];
+        }
+      } catch (relationError) {
+        console.warn(`[getTeacherQuizzes] Relation query failed (non-critical):`, relationError);
+      }
+
+      // As a last resort, get ALL quizzes and filter by teacher.userId in memory
+      // This is less efficient but ensures we don't miss any quizzes
+      if (quizzes.length === 0 && quizzesByUserId.length === 0) {
+        console.log(`[getTeacherQuizzes] No quizzes found via direct queries, trying comprehensive search...`);
+        try {
+          const allQuizzes = await p.quiz.findMany({
+            include: {
+              material: true,
+              teacher: {
+                select: { userId: true, id: true }
+              },
+              _count: { select: { submissions: true } },
+            },
+            orderBy: { createdAt: 'desc' },
+          });
+
+          const matchingQuizzes = allQuizzes.filter((q: any) => {
+            return q.teacher && q.teacher.userId === teacher.userId;
+          });
+
+          if (matchingQuizzes.length > 0) {
+            console.log(`[getTeacherQuizzes] Found ${matchingQuizzes.length} quizzes via comprehensive search`);
+            quizzesByUserId = matchingQuizzes.map((q: any) => {
+              const { teacher: _, ...quizWithoutTeacher } = q;
+              return {
+                ...quizWithoutTeacher,
+                material: q.material,
+                _count: q._count
+              };
+            });
+          }
+        } catch (comprehensiveError) {
+          console.warn(`[getTeacherQuizzes] Comprehensive search failed:`, comprehensiveError);
+        }
+      }
+
+      // Update any mismatched quizzes to use the correct teacherId
+      if (quizzesByUserId.length > 0) {
+        console.log(`[getTeacherQuizzes] Updating ${quizzesByUserId.length} quizzes to use correct teacherId...`);
+        for (const quiz of quizzesByUserId) {
+          console.log(`[getTeacherQuizzes] Updating quiz ${quiz.id} from teacherId ${quiz.teacherId} to ${teacherId}`);
+          try {
+            await p.quiz.update({
+              where: { id: quiz.id },
+              data: { teacherId }
+            });
+          } catch (updateError) {
+            console.error(`[getTeacherQuizzes] Failed to update quiz ${quiz.id}:`, updateError);
+            // Continue with other quizzes even if one fails
+          }
+        }
+      }
+
+      // Combine all quizzes and remove duplicates
+      const allQuizzes = [...quizzes, ...quizzesByUserId];
+      const uniqueQuizzes = Array.from(
+        new Map(allQuizzes.map(q => [q.id, q])).values()
+      ).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+      console.log(`[getTeacherQuizzes] Returning ${uniqueQuizzes.length} unique quizzes`);
+      return uniqueQuizzes;
     } catch (error) {
       console.error('Error fetching teacher quizzes:', error);
       throw error;
